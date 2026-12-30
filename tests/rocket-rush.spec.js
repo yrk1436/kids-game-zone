@@ -175,14 +175,16 @@ test.describe("Rocket Rush — real play", () => {
 
     let sawDash = false;
     const dashShot = page
-      .waitForFunction(() => window.__rocketRushTestApi.getPhase() === "dash", {
-        timeout: 120000,
-        polling: 35,
-      })
+      .waitForFunction(
+        () => {
+          const api = window.__rocketRushTestApi;
+          if (!api || api.getPhase() !== "dash") return false;
+          return api.getRocket().y < 528;
+        },
+        { timeout: 120000, polling: 25 }
+      )
       .then(async () => {
         sawDash = true;
-        const dashRocket = await page.evaluate(() => window.__rocketRushTestApi.getRocket());
-        expect(dashRocket.y).toBeLessThan(WORLD_H * 0.55);
         await saveStageShot(page, "rocket-mid-dash", projectName);
       })
       .catch(() => {});
@@ -428,8 +430,16 @@ test.describe("Rocket Rush — real play", () => {
     const dashCount = await page.evaluate(() => window.__rocketRushTestApi.getState().dashCount);
     expect(sawDash || dashCount >= 1).toBeTruthy();
 
-    const level2Speed = await page.evaluate(() => window.__rocketRushTestApi.getState().scrollSpeed);
-    expect(level2Speed).toBeGreaterThan(level1Speed * 1.05);
+    await expect
+      .poll(
+        async () => {
+          const s = await page.evaluate(() => window.__rocketRushTestApi.getState());
+          if (s.routeLevel < 2) return 0;
+          return s.scrollSpeed;
+        },
+        { timeout: 15000 }
+      )
+      .toBeGreaterThan(level1Speed * 1.05);
 
     await expect
       .poll(

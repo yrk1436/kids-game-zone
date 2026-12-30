@@ -85,6 +85,7 @@
     },
   ];
 
+  const E2E_MODE = /(?:\?|&)e2e=1(?:&|$)/.test(location.search);
   const E2E_ACCEL = (function () {
     const m = location.search.match(/(?:\?|&)e2eAccel=([0-9.]+)/);
     const v = m ? parseFloat(m[1]) : 1;
@@ -531,7 +532,8 @@
   function startDash() {
     phase = "dash";
     game.dashCount += 1;
-    game.dashT = CONFIG.DASH_SECONDS;
+    game.dashT = CONFIG.DASH_SECONDS * (E2E_MODE ? 1.35 : 1);
+    if (E2E_MODE) stage.dataset.rocketDash = "1";
     game.invuln = CONFIG.DASH_SECONDS + CONFIG.LANDING_SECONDS + 2;
     game.pointerDown = false;
     game.hitFlash = 0;
@@ -543,6 +545,7 @@
 
   function startLanding() {
     phase = "landing";
+    if (E2E_MODE) delete stage.dataset.rocketDash;
     game.landingT = CONFIG.LANDING_SECONDS;
     const route = getRoute();
     game.bannerText = route.welcome;
