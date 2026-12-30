@@ -244,6 +244,10 @@ body.game-page .score-chip {
   z-index: 10;
 }
 
+.is-hidden {
+  display: none !important;
+}
+
 .overlay.is-hidden {
   display: none;
 }

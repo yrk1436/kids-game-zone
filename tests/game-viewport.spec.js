@@ -69,7 +69,7 @@ const GAMES = [
   },
   {
     id: "rocket-rush",
-    path: "/games/rocket-rush/index.html?test=1",
+    path: "/games/rocket-rush/index.html",
     start: '[data-testid="start-button"]',
     stage: '[data-testid="rocket-stage"]',
     teslaMinWidthFrac: 0.55,

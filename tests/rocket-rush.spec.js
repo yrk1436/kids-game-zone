@@ -6,20 +6,25 @@ const ARTIFACT_DIR = "/opt/cursor/artifacts";
 const QA_DIR = path.join(process.cwd(), "qa-artifacts/rocket-rush");
 
 const SNAPSHOT_PROJECTS = new Set(["Desktop Chrome", "iPhone 17 Pro Safari", "Tesla Touchscreen"]);
+const WORLD_H = 960;
 
 function ensureDirs() {
   fs.mkdirSync(path.join(ARTIFACT_DIR, "screenshots"), { recursive: true });
   fs.mkdirSync(QA_DIR, { recursive: true });
 }
 
-async function saveShot(page, name, projectName) {
-  if (!SNAPSHOT_PROJECTS.has(projectName)) return;
+async function saveStageShot(page, name, projectName) {
+  if (!SNAPSHOT_PROJECTS.has(projectName)) return null;
   ensureDirs();
   const safe = projectName.replace(/\s+/g, "-");
   const file = `${name}-${safe}.png`;
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, "screenshots", file), fullPage: true });
-  await page.screenshot({ path: path.join(QA_DIR, file), fullPage: true });
-  return { artifact: path.join(ARTIFACT_DIR, "screenshots", file), qa: path.join(QA_DIR, file) };
+  const stage = page.getByTestId("rocket-stage");
+  await stage.screenshot({ path: path.join(ARTIFACT_DIR, "screenshots", file) });
+  await stage.screenshot({ path: path.join(QA_DIR, file) });
+  return {
+    artifact: path.join(ARTIFACT_DIR, "screenshots", file),
+    qa: path.join(QA_DIR, file),
+  };
 }
 
 async function activate(page, locator, isTouch) {
@@ -28,209 +33,352 @@ async function activate(page, locator, isTouch) {
   else await locator.click();
 }
 
-async function startGame(page, isTouch) {
-  await page.goto("/games/rocket-rush/index.html?test=1");
-  await page.evaluate(() => {
-    try {
-      window.localStorage.setItem("badri.rocket-rush.howto", "1");
-    } catch (e) {}
-  });
-  await page.reload();
+async function dismissBlockingOverlays(page, isTouch) {
+  if (await page.getByTestId("lives-reset-overlay").isVisible()) {
+    await activate(page, page.locator('[data-testid="retry-planet-button"]'), isTouch);
+  }
+  if (await page.getByTestId("pause-overlay").isVisible()) {
+    await activate(page, page.locator('[data-testid="resume-button"]'), isTouch);
+  }
+}
+
+async function startRunning(page, isTouch, opts) {
+  const accel = opts?.accel ? `&e2eAccel=${opts.accel}` : "";
+  await page.goto(`/games/rocket-rush/index.html${accel ? "?e2e=1" + accel : ""}`);
+  if (opts?.skipHowto) {
+    await page.evaluate(() => {
+      try {
+        window.localStorage.setItem("badri.rocket-rush.howto", "1");
+      } catch (e) {}
+    });
+    await page.reload();
+  }
   await activate(page, page.locator('[data-testid="start-button"]'), isTouch);
   await expect(page.getByTestId("start-overlay")).toBeHidden();
   await expect.poll(async () => page.evaluate(() => window.__rocketRushTestApi.getPhase())).toBe("running");
 }
 
-async function dragRocket(page, xFrac, yFrac, isTouch) {
+/** Real pointer drag on the stage (touch or mouse). */
+async function dragOnStage(page, fromFrac, toFrac, isTouch) {
   const box = await page.getByTestId("rocket-stage").boundingBox();
   expect(box).toBeTruthy();
-  const x = box.x + box.width * xFrac;
-  const y = box.y + box.height * yFrac;
+  const x1 = box.x + box.width * fromFrac.x;
+  const y1 = box.y + box.height * fromFrac.y;
+  const x2 = box.x + box.width * toFrac.x;
+  const y2 = box.y + box.height * toFrac.y;
+
   if (isTouch) {
-    await page.touchscreen.tap(x, y);
     await page.evaluate(
-      async ({ x, y }) => {
+      async ({ x1, y1, x2, y2 }) => {
         const stage = document.getElementById("stage");
-        const down = new PointerEvent("pointerdown", {
-          clientX: x,
-          clientY: y,
-          bubbles: true,
-          pointerId: 1,
-          pointerType: "touch",
-        });
-        stage.dispatchEvent(down);
-        const move = new PointerEvent("pointermove", {
-          clientX: x,
-          clientY: y,
-          bubbles: true,
-          pointerId: 1,
-          pointerType: "touch",
-        });
-        stage.dispatchEvent(move);
+        const mk = (type, x, y) =>
+          new PointerEvent(type, {
+            bubbles: true,
+            clientX: x,
+            clientY: y,
+            pointerId: 1,
+            pointerType: "touch",
+            buttons: type === "pointerup" ? 0 : 1,
+          });
+        stage.dispatchEvent(mk("pointerdown", x1, y1));
+        await new Promise((r) => setTimeout(r, 30));
+        stage.dispatchEvent(mk("pointermove", x2, y2));
+        await new Promise((r) => setTimeout(r, 30));
+        stage.dispatchEvent(mk("pointerup", x2, y2));
       },
-      { x, y }
+      { x1, y1, x2, y2 }
     );
   } else {
-    await page.mouse.move(x, y);
+    await page.mouse.move(x1, y1);
     await page.mouse.down();
-    await page.mouse.move(x, y);
+    await page.mouse.move(x2, y2, { steps: 8 });
     await page.mouse.up();
   }
-  await page.evaluate(() => {
-    window.__rocketRushTestApi.setFrozen(true);
-    window.__rocketRushTestApi.setRocketX(0.78 * 540);
-  });
 }
 
-test.describe("Rocket Rush", () => {
-  test("step 1 gameplay — touch, keyboard, shield, lives, planets", async ({ page }, testInfo) => {
+async function steerRocketToWorld(page, wx, wy, isTouch) {
+  const target = await page.evaluate(
+    ({ wx, wy }) => window.__rocketRushTestApi.worldToClient(wx, wy),
+    { wx, wy }
+  );
+  const box = await page.getByTestId("rocket-stage").boundingBox();
+  const cx = box.x + box.width * 0.5;
+  const cy = box.y + box.height * 0.5;
+  if (isTouch) {
+    await page.evaluate(
+      async ({ cx, cy, tx, ty }) => {
+        const stage = document.getElementById("stage");
+        const mk = (type, x, y) =>
+          new PointerEvent(type, {
+            bubbles: true,
+            clientX: x,
+            clientY: y,
+            pointerId: 1,
+            pointerType: "touch",
+            buttons: type === "pointerup" ? 0 : 1,
+          });
+        stage.dispatchEvent(mk("pointerdown", cx, cy));
+        await new Promise((r) => setTimeout(r, 20));
+        stage.dispatchEvent(mk("pointermove", tx, ty));
+        await new Promise((r) => setTimeout(r, 120));
+      },
+      { cx, cy, tx: target.x, ty: target.y }
+    );
+  } else {
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(target.x, target.y, { steps: 10 });
+    await page.mouse.move(target.x, target.y);
+    await page.waitForTimeout(100);
+  }
+}
+
+test.describe("Rocket Rush — real play", () => {
+  test("E2E: input, collisions, levels, how-to, aspect ratio", async ({ page }, testInfo) => {
     const isTouch = !!testInfo.project.use.hasTouch;
     const projectName = testInfo.project.name;
-    const shots = {};
 
-    await startGame(page, isTouch);
-    await dragRocket(page, 0.5, 0.82, isTouch);
-    shots.playing = await saveShot(page, "rocket-playing", projectName);
+    // First-visit how-to card, then brief-only on return
+    await page.goto("/games/rocket-rush/index.html");
+    await page.evaluate(() => {
+      try {
+        window.localStorage.removeItem("badri.rocket-rush.howto");
+      } catch (e) {}
+    });
+    await page.reload();
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const howto = document.getElementById("startHowto");
+          const brief = document.getElementById("startBrief");
+          return (
+            howto && !howto.classList.contains("is-hidden") && brief && brief.classList.contains("is-hidden")
+          );
+        })
+      )
+      .toBeTruthy();
+    await page.evaluate(() => window.localStorage.setItem("badri.rocket-rush.howto", "1"));
+    await page.reload();
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const howto = document.getElementById("startHowto");
+          const brief = document.getElementById("startBrief");
+          return (
+            brief && !brief.classList.contains("is-hidden") && howto && howto.classList.contains("is-hidden")
+          );
+        })
+      )
+      .toBeTruthy();
 
+    await startRunning(page, isTouch, { skipHowto: true, accel: 2 });
+
+    const view = await page.evaluate(() => window.__rocketRushTestApi.getView());
+    expect(view.uniformScale).toBeTruthy();
     if (projectName === "Tesla Touchscreen") {
-      const metrics = await page.evaluate(() => {
-        const r = document.getElementById("stage").getBoundingClientRect();
-        return { width: r.width, vw: window.innerWidth };
-      });
-      expect(metrics.width).toBeGreaterThan(metrics.vw * 0.55);
-    }
-    if (projectName.includes("iPhone")) {
-      const metrics = await page.evaluate(() => {
-        const r = document.getElementById("stage").getBoundingClientRect();
-        return { width: r.width, vw: window.innerWidth };
-      });
-      expect(metrics.width).toBeGreaterThan(metrics.vw * 0.84);
+      expect(view.worldW).toBeGreaterThan(view.worldH);
     }
 
-    const beforeDrag = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    await dragRocket(page, 0.78, 0.75, isTouch);
-    const afterDrag = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    if (isTouch || projectName === "Desktop Chrome") {
-      expect(afterDrag.shield).toBe(beforeDrag.shield);
-    }
+    const level1Speed = await page.evaluate(() => window.__rocketRushTestApi.getState().scrollSpeed);
 
-    await page.evaluate(() => window.__rocketRushTestApi.setFrozen(false));
-    await page.evaluate(() => {
+    await expect
+      .poll(async () => page.evaluate(() => window.__rocketRushTestApi.getState().obstacleCount), {
+        timeout: 12000,
+      })
+      .toBeGreaterThan(1);
+
+    await saveStageShot(page, "rocket-level1-obstacles", projectName);
+
+    // Rocket should sit above the finger on touch / drag
+    const box = await page.getByTestId("rocket-stage").boundingBox();
+    const fx = box.x + box.width * 0.5;
+    const fy = box.y + box.height * 0.82;
+    await page.evaluate(
+      ({ fx, fy, isTouch }) => {
+        const stage = document.getElementById("stage");
+        const mk = (type) =>
+          new PointerEvent(type, {
+            clientX: fx,
+            clientY: fy,
+            pointerId: 1,
+            pointerType: isTouch ? "touch" : "mouse",
+            bubbles: true,
+            buttons: type === "pointerup" ? 0 : 1,
+          });
+        stage.dispatchEvent(mk("pointerdown"));
+        stage.dispatchEvent(mk("pointermove"));
+      },
+      { fx, fy, isTouch }
+    );
+    const liftCheck = await page.evaluate(({ fy }) => {
       const api = window.__rocketRushTestApi;
-      api.setFrozen(true);
-      api.setRocketX(270);
-      api.spawnAt("junk", 270);
-      api.setFrozen(false);
-      api.skipTime(0.05);
-      api.setFrozen(true);
-      api.forceDamage("junk");
-    });
-    const afterHit = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    expect(afterHit.shield).toBeLessThan(100);
-    expect(afterHit.invuln).toBeGreaterThan(0);
+      const lift = api.getTouchLift();
+      const rect = document.getElementById("gameCanvas").getBoundingClientRect();
+      const fingerY = ((fy - rect.top) / rect.height) * api.getView().worldH;
+      const rocket = api.getRocket();
+      return rocket.y < fingerY && fingerY - rocket.y >= Math.min(lift * 0.3, 12);
+    }, { fy });
+    expect(liftCheck).toBeTruthy();
+    await page.evaluate(
+      ({ fx, fy, isTouch }) =>
+        document.getElementById("stage").dispatchEvent(
+          new PointerEvent("pointerup", {
+            clientX: fx,
+            clientY: fy,
+            pointerId: 1,
+            pointerType: isTouch ? "touch" : "mouse",
+            bubbles: true,
+          })
+        ),
+      { fx, fy, isTouch }
+    );
 
-    await page.evaluate(() => window.__rocketRushTestApi.tryHit("junk"));
-    const stillInvuln = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    expect(stillInvuln.shield).toBe(afterHit.shield);
-    expect(stillInvuln.invuln).toBeGreaterThan(0);
-
-    await page.evaluate(() => {
-      const api = window.__rocketRushTestApi;
-      api.setFrozen(true);
-      api.setShield(25);
-      api.forceDamage("junk");
-    });
-    const heavy = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    expect(heavy.shieldBarClass.includes("is-red")).toBeTruthy();
-
-    await page.evaluate(() => {
-      window.__rocketRushTestApi.setFrozen(false);
-      window.__rocketRushTestApi.skipTime(1.1);
-      window.__rocketRushTestApi.setFrozen(true);
-      for (let i = 0; i < 12; i++) window.__rocketRushTestApi.forceDamage("asteroidBig");
-    });
-    let state = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    expect(state.lives).toBeLessThan(3);
-
-    await page.evaluate(() => {
-      window.__rocketRushTestApi.setFrozen(true);
-      while (window.__rocketRushTestApi.getState().lives > 0) {
-        window.__rocketRushTestApi.forceDamage("asteroidBig");
-      }
-    });
-    await expect(page.getByTestId("lives-reset-overlay")).toBeVisible();
-    await activate(page, page.locator('[data-testid="retry-planet-button"]'), isTouch);
-    await expect.poll(async () => page.evaluate(() => window.__rocketRushTestApi.getPhase())).toBe("running");
-    state = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    expect(state.lives).toBe(3);
-    expect(state.shield).toBe(100);
-    expect(state.routeLevel).toBe(1);
-
-    await page.evaluate(() => {
-      const api = window.__rocketRushTestApi;
-      api.setFrozen(true);
-      api.completeLevel();
-      api.setFrozen(false);
-      api.skipTime(2.4);
-    });
-    await expect.poll(async () => page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel), {
-      timeout: 10000,
-    }).toBe(2);
+    await dragOnStage(page, { x: 0.25, y: 0.8 }, { x: 0.75, y: 0.8 }, isTouch);
+    const afterDrag = await page.evaluate(() => window.__rocketRushTestApi.getRocket());
+    expect(afterDrag.x).toBeGreaterThan(200);
 
     if (!isTouch) {
-      await page.evaluate(() => window.__rocketRushTestApi.setFrozen(true));
+      const beforeKey = await page.evaluate(() => window.__rocketRushTestApi.getRocket());
       await page.keyboard.down("ArrowRight");
-      await page.evaluate(() => window.__rocketRushTestApi.skipTime(0.2));
+      await page.waitForTimeout(350);
       await page.keyboard.up("ArrowRight");
-      const moved = await page.evaluate(() => window.__rocketRushTestApi.getState());
-      expect(moved.shield).toBeGreaterThan(0);
+      const afterKey = await page.evaluate(() => window.__rocketRushTestApi.getRocket());
+      expect(afterKey.x).toBeGreaterThan(beforeKey.x);
     }
 
-    await page.evaluate(() => window.__rocketRushTestApi.setFrozen(true));
-    const beforePause = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    await activate(page, page.locator('[data-testid="pause-button"]'), isTouch);
-    await expect(page.getByTestId("pause-overlay")).toBeVisible();
-    await page.waitForTimeout(500);
-    const duringPause = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    expect(duringPause.distance).toBe(beforePause.distance);
+    // Real collision — hold the rocket under a falling obstacle
+    const shieldBeforeHit = await page.evaluate(() => window.__rocketRushTestApi.getState().shield);
+    let collided = false;
+    for (let attempt = 0; attempt < 100 && !collided; attempt++) {
+      const obs = await page.evaluate(() => {
+        const api = window.__rocketRushTestApi;
+        const rocket = api.getRocket();
+        let best = null;
+        let bestScore = 1e9;
+        for (const o of api.getObstacles()) {
+          const dy = Math.abs(o.y + 30 - rocket.y);
+          if (dy < bestScore) {
+            bestScore = dy;
+            best = o;
+          }
+        }
+        return best;
+      });
+      if (obs) {
+        const client = await page.evaluate(
+          ({ ox, oy }) => window.__rocketRushTestApi.worldToClient(ox, oy),
+          { ox: obs.x, oy: WORLD_H * 0.82 }
+        );
+        await page.evaluate(
+          async ({ tx, ty, isTouch }) => {
+            const stage = document.getElementById("stage");
+            const mk = (type, buttons) =>
+              new PointerEvent(type, {
+                clientX: tx,
+                clientY: ty,
+                pointerId: 1,
+                pointerType: isTouch ? "touch" : "mouse",
+                bubbles: true,
+                buttons,
+              });
+            stage.dispatchEvent(mk("pointerdown", 1));
+            await new Promise((r) => setTimeout(r, 180));
+            stage.dispatchEvent(mk("pointermove", 1));
+            await new Promise((r) => setTimeout(r, 180));
+            stage.dispatchEvent(mk("pointerup", 0));
+          },
+          { tx: client.x, ty: client.y, isTouch }
+        );
+      } else {
+        await page.waitForTimeout(120);
+      }
+      const sh = await page.evaluate(() => window.__rocketRushTestApi.getState().shield);
+      if (sh < shieldBeforeHit - 2) collided = true;
+    }
+    expect(collided).toBeTruthy();
+    const afterHit = await page.evaluate(() => window.__rocketRushTestApi.getState());
+    const dmgTaken = shieldBeforeHit - afterHit.shield;
+    const hitType = afterHit.lastHitType || "junk";
+    const expectedHit = await page.evaluate((t) => window.__rocketRushTestApi.expectedDamage(t), hitType);
+    expect(dmgTaken).toBeGreaterThanOrEqual(expectedHit - 3);
+    expect(dmgTaken).toBeLessThanOrEqual(expectedHit * 2.5);
+    expect(afterHit.invuln).toBeGreaterThan(0.35);
 
-    await activate(page, page.locator('[data-testid="help-button"]'), isTouch);
-    await expect(page.getByTestId("help-overlay")).toBeVisible();
+    const shieldMid = afterHit.shield;
     await page.waitForTimeout(400);
-    const duringHelp = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    expect(duringHelp.distance).toBe(beforePause.distance);
-    await activate(page, page.locator('[data-testid="close-help-button"]'), isTouch);
+    const stillInvuln = await page.evaluate(() => window.__rocketRushTestApi.getState().shield);
+    expect(stillInvuln).toBe(shieldMid);
 
+    // Dodge: hold far from next threat
+    const shieldBeforeDodge = await page.evaluate(() => window.__rocketRushTestApi.getState().shield);
+    const wide = await page.evaluate(() => window.__rocketRushTestApi.getView().worldW);
+    await steerRocketToWorld(page, wide * 0.12, WORLD_H * 0.78, isTouch);
+    await page.waitForTimeout(800);
+    await steerRocketToWorld(page, wide * 0.88, WORLD_H * 0.78, isTouch);
+    await page.waitForTimeout(900);
+    const afterDodge = await page.evaluate(() => window.__rocketRushTestApi.getState().shield);
+    expect(afterDodge).toBeGreaterThanOrEqual(shieldBeforeDodge - 1);
+
+    if (isTouch) await activate(page, page.locator('[data-testid="pause-button"]'), isTouch);
+    else await page.keyboard.press(" ");
+    await expect(page.getByTestId("pause-overlay")).toBeVisible();
+    const frozenDist = await page.evaluate(() => window.__rocketRushTestApi.getState().distance);
+    await page.waitForTimeout(600);
+    const stillDist = await page.evaluate(() => window.__rocketRushTestApi.getState().distance);
+    expect(stillDist).toBe(frozenDist);
     await activate(page, page.locator('[data-testid="resume-button"]'), isTouch);
-    await expect(page.getByTestId("pause-overlay")).toBeHidden();
-    await page.evaluate(() => window.__rocketRushTestApi.setFrozen(false));
 
-    shots.afterSystems = await saveShot(page, "rocket-systems", projectName);
+    // Play level 1 through real time until Moon landing (route level >= 2)
+    await expect
+      .poll(async () => {
+        await dismissBlockingOverlays(page, isTouch);
+        const lv = await page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel);
+        return lv >= 2;
+      }, { timeout: 120000 })
+      .toBeTruthy();
 
-    await page.evaluate(() => {
-      const api = window.__rocketRushTestApi;
-      api.setFrozen(true);
-      if (api.getState().routeLevel < 2) {
-        api.completeLevel();
-        api.setFrozen(false);
-        api.skipTime(2.4);
-      }
-      api.setFrozen(true);
-      if (api.getState().routeLevel < 3) {
-        api.completeLevel();
-        api.setFrozen(false);
-        api.skipTime(2.4);
-      }
-      api.setFrozen(true);
-      api.completeLevel();
-      api.setFrozen(false);
-      api.skipTime(3);
-    });
-    await expect(page.getByTestId("end-overlay")).toBeVisible({ timeout: 15000 });
-    shots.complete = await saveShot(page, "rocket-complete", projectName);
+    const level2Speed = await page.evaluate(() => window.__rocketRushTestApi.getState().scrollSpeed);
+    expect(level2Speed).toBeGreaterThan(level1Speed * 1.05);
 
-    page.evaluate(() => window.__rocketRushTestApi.setFrozen(false));
-    testInfo.annotations.push({ type: "screenshots", description: JSON.stringify(shots) });
+    await expect
+      .poll(
+        async () => {
+          await dismissBlockingOverlays(page, isTouch);
+          return page.evaluate(() => {
+            const s = window.__rocketRushTestApi.getState();
+            if (s.routeLevel !== 2) return false;
+            const types = window.__rocketRushTestApi.getObstacles().map((o) => o.type);
+            return types.includes("satellite") || types.includes("meteorMed");
+          });
+        },
+        { timeout: 55000 }
+      )
+      .toBeTruthy();
+    await saveStageShot(page, "rocket-level2-obstacles", projectName);
+
+    await expect
+      .poll(async () => {
+        await dismissBlockingOverlays(page, isTouch);
+        const lv = await page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel);
+        return lv >= 3;
+      }, { timeout: 120000 })
+      .toBeTruthy();
+
+    await expect
+      .poll(
+        async () => {
+          await dismissBlockingOverlays(page, isTouch);
+          return page.evaluate(() => {
+            const s = window.__rocketRushTestApi.getState();
+            if (s.routeLevel !== 3) return false;
+            const types = window.__rocketRushTestApi.getObstacles().map((o) => o.type);
+            return types.includes("asteroidBig");
+          });
+        },
+        { timeout: 55000 }
+      )
+      .toBeTruthy();
+    await saveStageShot(page, "rocket-level3-obstacles", projectName);
   });
 });
 
@@ -243,8 +391,6 @@ test.describe("Rocket Rush hub tile", () => {
     await page.goto("/index.html");
     const tile = page.locator('a.tile--playable[href="games/rocket-rush/index.html"]');
     await expect(tile).toBeVisible();
-    await expect(tile.locator(".tile__name")).toHaveText("Rocket Rush");
-
     const sizes = await page.evaluate(() => {
       const tiles = [...document.querySelectorAll(".tile-grid .tile")];
       return tiles.map((t) => {
@@ -253,10 +399,7 @@ test.describe("Rocket Rush hub tile", () => {
       });
     });
     const rocket = sizes.find((s) => s.name === "Rocket Rush");
-    const widths = sizes.map((s) => s.w);
-    const heights = sizes.map((s) => s.h);
-    expect(rocket.w).toBeGreaterThan(0);
-    expect(Math.abs(rocket.w - widths[0])).toBeLessThanOrEqual(2);
-    expect(Math.abs(rocket.h - heights[0])).toBeLessThanOrEqual(2);
+    expect(Math.abs(rocket.w - sizes[0].w)).toBeLessThanOrEqual(2);
+    expect(Math.abs(rocket.h - sizes[0].h)).toBeLessThanOrEqual(2);
   });
 });

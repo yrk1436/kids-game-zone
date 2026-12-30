@@ -79,7 +79,11 @@
     },
   ];
 
-  const TEST_MODE = /\btest=1\b/.test(location.search);
+  const E2E_ACCEL = (function () {
+    const m = location.search.match(/(?:\?|&)e2eAccel=([0-9.]+)/);
+    const v = m ? parseFloat(m[1]) : 1;
+    return clamp(Number.isFinite(v) ? v : 1, 1, 4);
+  })();
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
@@ -125,6 +129,16 @@
   let helpReturnPhase = "ready";
   let pauseReason = "";
 
+  /** @type {{ worldW: number, worldH: number, scale: number, padX: number }} */
+  const view = {
+    worldW: CONFIG.WORLD_W,
+    worldH: CONFIG.WORLD_H,
+    scale: 1,
+    padX: 0,
+  };
+
+  let lastHitType = "";
+
   const game = {
     routeIndex: 0,
     lives: CONFIG.MAX_LIVES,
@@ -155,11 +169,6 @@
     keys: { left: false, right: false },
   };
 
-  let testOverrides = {
-    frozen: false,
-    forceObstacle: null,
-  };
-
   function getRoute() {
     return ROUTES[game.routeIndex] || ROUTES[ROUTES.length - 1];
   }
@@ -168,13 +177,21 @@
     return phase === "running" || phase === "landing";
   }
 
+  function worldW() {
+    return view.worldW;
+  }
+
   function resizeCanvas() {
     const rect = stage.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     canvas.width = Math.round(rect.width * dpr);
     canvas.height = Math.round(rect.height * dpr);
-    ctx.setTransform(canvas.width / CONFIG.WORLD_W, 0, 0, canvas.height / CONFIG.WORLD_H, 0, 0);
+    view.worldH = CONFIG.WORLD_H;
+    view.worldW = Math.max(CONFIG.WORLD_W, view.worldH * (rect.width / rect.height));
+    view.scale = canvas.height / view.worldH;
+    view.padX = 0;
+    ctx.setTransform(view.scale, 0, 0, view.scale, 0, 0);
     const track = document.querySelector(".distance-rail__track");
     if (track) track.style.height = rect.height + "px";
   }
@@ -210,7 +227,7 @@
     game.stars.length = 0;
     for (let i = 0; i < 80; i++) {
       game.stars.push({
-        x: Math.random() * CONFIG.WORLD_W,
+        x: Math.random() * worldW(),
         y: Math.random() * CONFIG.WORLD_H,
         s: Math.random() * 2 + 0.5,
         spd: randRange(0.25, 0.85),
@@ -226,7 +243,7 @@
     game.distance = 0;
     game.scroll = 0;
     game.scrollSpeed = route.scrollSpeed;
-    game.spawnTimer = TEST_MODE ? 0.2 : 0.35;
+    game.spawnTimer = 0.35;
     game.invuln = 0;
     game.hitFlash = 0;
     game.shake = 0;
@@ -234,7 +251,7 @@
     game.planetY = -320;
     game.landingT = 0;
     game.toastT = 0;
-    game.rocket.x = CONFIG.WORLD_W / 2;
+    game.rocket.x = worldW() / 2;
     game.rocket.y = CONFIG.ROCKET_Y;
     game.rocket.vx = 0;
     resetStars();
@@ -374,13 +391,13 @@
 
   function spawnObstacle(forceType) {
     const route = getRoute();
-    const typeId = forceType || testOverrides.forceObstacle || pick(route.pool);
+    const typeId = forceType || pick(route.pool);
     const spec = OBSTACLE_TYPES[typeId];
     if (!spec) return null;
     const margin = 30;
     const obs = {
       type: typeId,
-      x: randRange(margin + spec.w / 2, CONFIG.WORLD_W - margin - spec.w / 2),
+      x: randRange(margin + spec.w / 2, worldW() - margin - spec.w / 2),
       y: -spec.h - randRange(10, 80),
       vy: randRange(120, 200) + game.scrollSpeed * 0.28,
       angle: Math.random() * Math.PI * 2,
@@ -406,6 +423,7 @@
   function applyHit(spec) {
     if (game.invuln > 0) return;
     const dmg = spec.baseDamage * speedFactor();
+    lastHitType = spec.id;
     game.shield -= dmg;
     game.invuln = CONFIG.INVULN_TIME;
     game.hitFlash = 0.35;
@@ -478,7 +496,6 @@
   }
 
   function update(dt) {
-    if (testOverrides.frozen) return;
     if (phase !== "running" && phase !== "landing") return;
     if (hasModalOpen()) return;
 
@@ -492,7 +509,7 @@
       game.scrollSpeed = lerp(game.scrollSpeed, 40, dt * 2);
       game.scroll += game.scrollSpeed * dt;
       game.planetY = lerp(game.planetY, game.rocket.y - 120, 1 - game.landingT / CONFIG.LANDING_SECONDS);
-      game.rocket.x = lerp(game.rocket.x, CONFIG.WORLD_W / 2, dt * 2);
+      game.rocket.x = lerp(game.rocket.x, worldW() / 2, dt * 2);
       if (game.landingT <= 0) finishLanding();
       updateHud();
       return;
@@ -501,7 +518,7 @@
     if (phase !== "running") return;
 
     const route = getRoute();
-    const accel = TEST_MODE ? 1.4 : 1;
+    const accel = E2E_ACCEL;
     game.scrollSpeed = route.scrollSpeed * (1 + game.distance / route.distance) * 0.35 + route.scrollSpeed * 0.65;
     game.scroll += game.scrollSpeed * dt * accel;
     game.distance += game.scrollSpeed * dt * accel;
@@ -521,7 +538,7 @@
 
     game.rocket.x += game.rocket.vx * dt;
     const half = CONFIG.ROCKET_W / 2 + 8;
-    game.rocket.x = clamp(game.rocket.x, half, CONFIG.WORLD_W - half);
+    game.rocket.x = clamp(game.rocket.x, half, worldW() - half);
 
     game.spawnTimer -= dt;
     if (game.spawnTimer <= 0) {
@@ -535,7 +552,7 @@
       o.y += (o.vy + game.scrollSpeed * 0.22) * dt;
       o.x += o.drift * dt;
       o.angle += o.spin * dt;
-      if (o.x < 20 || o.x > CONFIG.WORLD_W - 20) o.drift *= -1;
+      if (o.x < 20 || o.x > worldW() - 20) o.drift *= -1;
 
       const spec = OBSTACLE_TYPES[o.type];
       const oy = o.y;
@@ -568,7 +585,7 @@
       s.y += (game.scrollSpeed * s.spd * 0.08) * dt;
       if (s.y > CONFIG.WORLD_H) {
         s.y = -4;
-        s.x = Math.random() * CONFIG.WORLD_W;
+        s.x = Math.random() * worldW();
       }
     }
 
@@ -576,38 +593,75 @@
   }
 
   function drawRocket(x, y, flash) {
+    const w = CONFIG.ROCKET_W;
+    const h = CONFIG.ROCKET_H;
+    const flicker = Math.sin(performance.now() / 70) * 4;
+
     ctx.save();
     ctx.translate(x, y);
     if (game.shake > 0) ctx.translate((Math.random() - 0.5) * 8 * game.shake, (Math.random() - 0.5) * 6 * game.shake);
     if (flash) ctx.globalAlpha = 0.55 + 0.45 * Math.sin(performance.now() / 40);
 
-    ctx.fillStyle = "#ff6b1a";
+    // Side fins
+    ctx.fillStyle = "#e85a10";
     ctx.beginPath();
-    ctx.moveTo(0, -CONFIG.ROCKET_H / 2);
-    ctx.lineTo(CONFIG.ROCKET_W / 2, CONFIG.ROCKET_H / 2);
-    ctx.lineTo(-CONFIG.ROCKET_W / 2, CONFIG.ROCKET_H / 2);
+    ctx.moveTo(-w * 0.42, h * 0.18);
+    ctx.lineTo(-w * 0.78, h * 0.48);
+    ctx.lineTo(-w * 0.34, h * 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(w * 0.42, h * 0.18);
+    ctx.lineTo(w * 0.78, h * 0.48);
+    ctx.lineTo(w * 0.34, h * 0.42);
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = "#cc2200";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(-8, -8);
-    ctx.lineTo(-8, 18);
-    ctx.moveTo(8, -8);
-    ctx.lineTo(8, 18);
-    ctx.stroke();
+    // Orange body
+    ctx.fillStyle = "#ff7a22";
+    ctx.fillRect(-w * 0.32, -h * 0.46, w * 0.64, h * 0.92);
 
-    ctx.fillStyle = "#ffe0a8";
+    // Bold red stripes
+    ctx.fillStyle = "#d91f1f";
+    const stripeW = w * 0.12;
+    ctx.fillRect(-stripeW / 2, -h * 0.28, stripeW, h * 0.62);
+    ctx.fillRect(-w * 0.28, -h * 0.1, stripeW, h * 0.42);
+    ctx.fillRect(w * 0.28 - stripeW, -h * 0.1, stripeW, h * 0.42);
+
+    // Nose cone
+    ctx.fillStyle = "#ff6b1a";
     ctx.beginPath();
-    ctx.ellipse(0, -6, 9, 12, 0, 0, Math.PI * 2);
+    ctx.moveTo(0, -h * 0.56);
+    ctx.lineTo(w * 0.32, -h * 0.32);
+    ctx.lineTo(-w * 0.32, -h * 0.32);
+    ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = "#ff9f1c";
+    // Window
+    ctx.fillStyle = "#9edfff";
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(-10, CONFIG.ROCKET_H / 2);
-    ctx.lineTo(0, CONFIG.ROCKET_H / 2 + 18 + Math.sin(performance.now() / 80) * 4);
-    ctx.lineTo(10, CONFIG.ROCKET_H / 2);
+    ctx.ellipse(0, -h * 0.12, w * 0.18, h * 0.14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Flame
+    const flameH = 20 + flicker;
+    const grad = ctx.createLinearGradient(0, h * 0.42, 0, h * 0.42 + flameH);
+    grad.addColorStop(0, "#ffe566");
+    grad.addColorStop(0.45, "#ff9f1c");
+    grad.addColorStop(1, "rgba(255, 77, 0, 0.1)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.22, h * 0.42);
+    ctx.quadraticCurveTo(0, h * 0.42 + flameH, w * 0.22, h * 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#fff4a8";
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.1, h * 0.42);
+    ctx.quadraticCurveTo(0, h * 0.42 + flameH * 0.65, w * 0.1, h * 0.42);
     ctx.closePath();
     ctx.fill();
 
@@ -616,7 +670,7 @@
 
   function drawPlanet(y, emoji) {
     ctx.save();
-    ctx.translate(CONFIG.WORLD_W / 2, y);
+    ctx.translate(worldW() / 2, y);
     ctx.font = "140px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -626,7 +680,7 @@
 
   function draw() {
     ctx.fillStyle = "#070b18";
-    ctx.fillRect(0, 0, CONFIG.WORLD_W, CONFIG.WORLD_H);
+    ctx.fillRect(0, 0, worldW(), CONFIG.WORLD_H);
 
     for (let i = 0; i < game.stars.length; i++) {
       const s = game.stars[i];
@@ -672,10 +726,11 @@
     const rect = canvas.getBoundingClientRect();
     const cx = e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0] && e.touches[0].clientX);
     const cy = e.clientY !== undefined ? e.clientY : (e.touches && e.touches[0] && e.touches[0].clientY);
-    const sx = CONFIG.WORLD_W / rect.width;
+    const nx = clamp((cx - rect.left) / rect.width, 0, 1);
+    const ny = clamp((cy - rect.top) / rect.height, 0, 1);
     return {
-      x: (cx - rect.left) * sx,
-      y: (cy - rect.top) * (CONFIG.WORLD_H / rect.height),
+      x: nx * worldW(),
+      y: ny * CONFIG.WORLD_H,
     };
   }
 
@@ -837,87 +892,59 @@
     resumeAudio();
   });
 
+  /** Read-only hooks for E2E observation (no gameplay forcing). */
   window.__rocketRushTestApi = {
     getPhase: function () {
       return phase;
     },
+    getView: function () {
+      const sx = canvas.width / worldW();
+      const sy = canvas.height / CONFIG.WORLD_H;
+      return {
+        worldW: worldW(),
+        worldH: CONFIG.WORLD_H,
+        scaleX: sx,
+        scaleY: sy,
+        uniformScale: Math.abs(sx - sy) < 0.02,
+      };
+    },
     getState: function () {
       const route = getRoute();
       return {
-        phase: phase,
         lives: game.lives,
         shield: Math.round(game.shield * 10) / 10,
-        routeIndex: game.routeIndex,
         routeLevel: route.level,
         distance: Math.floor(game.distance),
         distanceGoal: route.distance,
         invuln: game.invuln,
-        scrollSpeed: game.scrollSpeed,
-        speedFactor: speedFactor(),
-        shieldBarClass: shieldBar.className,
-        obstacles: game.obstacles.length,
+        scrollSpeed: Math.round(game.scrollSpeed),
+        speedFactor: Math.round(speedFactor() * 100) / 100,
+        obstacleCount: game.obstacles.length,
+        lastHitType: lastHitType,
       };
     },
-    setRocketX: function (x) {
-      game.rocket.x = clamp(x, 20, CONFIG.WORLD_W - 20);
+    getRocket: function () {
+      return { x: game.rocket.x, y: game.rocket.y };
     },
-    keyLeft: function (on) {
-      game.keys.left = !!on;
+    getObstacles: function () {
+      return game.obstacles.map(function (o) {
+        return { type: o.type, x: o.x, y: o.y };
+      });
     },
-    keyRight: function (on) {
-      game.keys.right = !!on;
+    expectedDamage: function (type) {
+      const spec = OBSTACLE_TYPES[type];
+      if (!spec) return 0;
+      return Math.round(spec.baseDamage * speedFactor() * 10) / 10;
     },
-    spawnAt: function (type, x) {
-      const o = spawnObstacle(type);
-      if (o) {
-        o.x = x !== undefined ? x : game.rocket.x;
-        o.y = game.rocket.y - 90;
-      }
-      return o;
+    getTouchLift: function () {
+      return CONFIG.TOUCH_LIFT;
     },
-    forceDamage: function (type) {
-      const spec = OBSTACLE_TYPES[type] || OBSTACLE_TYPES.junk;
-      game.invuln = 0;
-      applyHit(spec);
-    },
-    tryHit: function (type) {
-      const spec = OBSTACLE_TYPES[type] || OBSTACLE_TYPES.junk;
-      applyHit(spec);
-    },
-    setDistance: function (d) {
-      const route = getRoute();
-      game.distance = clamp(d, 0, route.distance);
-      updateHud();
-    },
-    skipTime: function (seconds) {
-      const steps = Math.ceil(seconds / 0.016);
-      for (let i = 0; i < steps; i++) update(0.016);
-      draw();
-    },
-    setFrozen: function (v) {
-      testOverrides.frozen = !!v;
-    },
-    triggerLivesReset: function () {
-      game.lives = 0;
-      loseLife();
-    },
-    retryPlanet: retryPlanet,
-    startRun: startRun,
-    isModalOpen: hasModalOpen,
-    completeLevel: function () {
-      const route = getRoute();
-      game.distance = route.distance;
-      startLanding();
-    },
-    setShield: function (v) {
-      game.shield = clamp(v, 0, CONFIG.MAX_SHIELD);
-      updateHud();
-    },
-    clearHowtoFlag: function () {
-      try {
-        window.localStorage.removeItem(CONFIG.STORAGE_HOWTO);
-      } catch (e) {}
-      configureStartCard();
+    worldToClient: function (wx, wy) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: rect.left + (wx / worldW()) * rect.width,
+        y: rect.top + (wy / CONFIG.WORLD_H) * rect.height,
+      };
     },
   };
 

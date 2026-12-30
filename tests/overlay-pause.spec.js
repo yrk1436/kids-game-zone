@@ -50,7 +50,7 @@ const OVERLAY_GAMES = [
   },
   {
     id: "rocket-rush",
-    path: "/games/rocket-rush/index.html?test=1",
+    path: "/games/rocket-rush/index.html",
     start: '[data-testid="start-button"]',
     openOverlay: async (page, isTouch) => {
       await page.evaluate(() => {
@@ -62,7 +62,6 @@ const OVERLAY_GAMES = [
       const start = page.locator('[data-testid="start-button"]');
       if (isTouch) await start.tap();
       else await start.click();
-      await page.evaluate(() => window.__rocketRushTestApi.setFrozen(true));
       const help = page.locator('[data-testid="help-button"]');
       if (isTouch) await help.tap();
       else await help.click();
@@ -77,9 +76,12 @@ const OVERLAY_GAMES = [
         if (isTouch) await resume.tap();
         else await resume.click();
       }
-      await page.evaluate(() => window.__rocketRushTestApi.setFrozen(false));
     },
-    readState: async (page) => page.evaluate(() => window.__rocketRushTestApi.getState()),
+    readState: async (page) =>
+      page.evaluate(() => {
+        const s = window.__rocketRushTestApi.getState();
+        return { lives: s.lives, score: Math.round(s.shield), level: s.routeLevel };
+      }),
   },
   {
     id: "memory-match",
