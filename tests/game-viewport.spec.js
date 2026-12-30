@@ -68,6 +68,32 @@ const GAMES = [
     },
   },
   {
+    id: "rocket-rush",
+    path: "/games/rocket-rush/index.html?test=1",
+    start: '[data-testid="start-button"]',
+    stage: '[data-testid="rocket-stage"]',
+    teslaMinWidthFrac: 0.55,
+    play: async (page, isTouch) => {
+      await page.evaluate(() => {
+        try {
+          window.localStorage.setItem("badri.rocket-rush.howto", "1");
+        } catch (e) {}
+      });
+      await page.reload();
+      const start = page.locator('[data-testid="start-button"]');
+      await expect(start).toBeVisible();
+      if (isTouch) await start.tap();
+      else await start.click();
+      const box = await page.locator('[data-testid="rocket-stage"]').boundingBox();
+      if (box) {
+        const x = box.x + box.width * 0.55;
+        const y = box.y + box.height * 0.78;
+        if (isTouch) await page.touchscreen.tap(x, y);
+        else await page.mouse.click(x, y);
+      }
+    },
+  },
+  {
     id: "target-archery",
     path: "/games/target-archery/index.html",
     start: "#startButton",

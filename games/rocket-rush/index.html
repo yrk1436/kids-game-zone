@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Rocket Rush — Badri's Game Zone</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>"
+    />
+    <link rel="stylesheet" href="../../style.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+
+  <body class="game-page">
+    <header class="game-bar">
+      <a class="btn btn--purple" href="../../index.html">⬅️ Back to Games</a>
+
+      <h1 class="game-bar__title">🚀 Rocket Rush</h1>
+
+      <div class="scoreboard">
+        <div class="score-chip score-chip--level" id="levelChip">
+          <span class="score-chip__label">Route</span>
+          <span class="score-chip__value" id="routeValue">1</span>
+        </div>
+        <div class="score-chip score-chip--lives" id="livesChip">
+          <span class="score-chip__label">Lives</span>
+          <span class="score-chip__value" id="livesValue">❤️❤️❤️</span>
+        </div>
+      </div>
+
+      <div class="bar-buttons">
+        <button class="btn btn--teal btn--icon" id="pauseButton" type="button" title="Pause game" data-testid="pause-button">
+          ⏸️
+        </button>
+        <button class="btn btn--blue btn--icon" id="helpButton" type="button" title="How to play" data-testid="help-button">
+          ❓
+        </button>
+        <button
+          class="btn btn--orange btn--icon"
+          id="soundButton"
+          type="button"
+          aria-pressed="true"
+          title="Turn sound on or off"
+        >
+          🔊
+        </button>
+      </div>
+    </header>
+
+    <div class="shield-row" aria-label="Shield strength">
+      <div class="shield-bar" id="shieldBar" data-testid="shield-bar">
+        <div class="shield-bar__fill" id="shieldFill" data-testid="shield-fill"></div>
+      </div>
+      <span class="shield-row__label" id="shieldLabel">Shield 100%</span>
+    </div>
+
+    <div class="play-shell" id="playShell">
+      <div class="distance-rail" aria-hidden="true">
+        <div class="distance-rail__track">
+          <div class="distance-rail__fill" id="distanceFill" data-testid="distance-fill"></div>
+          <span class="distance-rail__planet" id="distancePlanet" aria-hidden="true">🌙</span>
+        </div>
+      </div>
+
+      <div class="stage" id="stage" data-testid="rocket-stage">
+        <canvas id="gameCanvas" aria-label="Rocket Rush play area" role="img" data-testid="game-canvas"></canvas>
+
+        <div class="level-toast is-hidden" id="levelToast" data-testid="level-toast">
+          <span class="level-toast__text" id="levelToastText">Welcome to the Moon!</span>
+        </div>
+
+        <div class="overlay" id="startOverlay" data-testid="start-overlay">
+          <div class="overlay__card">
+            <p class="overlay__emoji">🚀</p>
+            <h2 class="overlay__title" id="startTitle">Rocket Rush!</h2>
+            <p class="overlay__text is-hidden" id="startHowto">
+              <strong>Drag</strong> the rocket (or use <kbd>←</kbd> <kbd>→</kbd>). Dodge falling space junk!<br />
+              Fill the side bar to reach the next planet. Keep your <strong>shield</strong> up!
+            </p>
+            <p class="overlay__text is-hidden" id="startBrief">Climb to the next planet. Dodge everything!</p>
+            <div class="overlay__buttons">
+              <button class="btn btn--green overlay__btn" id="startButton" type="button" data-testid="start-button">
+                Blast Off ▶
+              </button>
+              <button
+                class="btn btn--blue overlay__btn is-hidden"
+                id="startHelpButton"
+                type="button"
+                data-testid="start-help-button"
+              >
+                How to Play
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="overlay is-hidden" id="pauseOverlay" data-testid="pause-overlay">
+          <div class="overlay__card">
+            <p class="overlay__emoji">⏸️</p>
+            <h2 class="overlay__title">Paused</h2>
+            <button class="btn btn--green overlay__btn" id="resumeButton" type="button" data-testid="resume-button">
+              Keep Flying ▶
+            </button>
+          </div>
+        </div>
+
+        <div class="overlay is-hidden" id="helpOverlay" data-testid="help-overlay">
+          <div class="overlay__card overlay__card--help">
+            <h2 class="overlay__title">How to Play</h2>
+            <div class="help-section">
+              <h3 class="help-section__title">🎯 Goal</h3>
+              <p class="help-section__text">
+                Fly from planet to planet! Fill the distance bar on the side, then land safely.
+              </p>
+            </div>
+            <div class="help-section">
+              <h3 class="help-section__title">🕹️ Controls</h3>
+              <p class="help-section__text">
+                <strong>Phone:</strong> touch and drag — the rocket follows above your finger.<br />
+                <strong>Computer:</strong> drag with the mouse or use arrow keys.
+              </p>
+            </div>
+            <div class="help-section">
+              <h3 class="help-section__title">🛡️ Shield &amp; lives</h3>
+              <p class="help-section__text">
+                Hits drain your shield (blue → yellow → red). When it hits zero you lose a life and get a
+                fresh shield. Three lives per planet — lose them all and you restart that same planet.
+                Landing adds +25 shield.
+              </p>
+            </div>
+            <button class="btn btn--green overlay__btn" id="closeHelpButton" type="button" data-testid="close-help-button">
+              Got it! ▶
+            </button>
+          </div>
+        </div>
+
+        <div class="overlay is-hidden" id="livesResetOverlay" data-testid="lives-reset-overlay">
+          <div class="overlay__card">
+            <p class="overlay__emoji">💫</p>
+            <h2 class="overlay__title">Try again on this planet!</h2>
+            <p class="overlay__text">You used all 3 lives. Let's launch again from here.</p>
+            <button class="btn btn--green overlay__btn" id="retryPlanetButton" type="button" data-testid="retry-planet-button">
+              Relaunch 🚀
+            </button>
+          </div>
+        </div>
+
+        <div class="overlay is-hidden" id="endOverlay" data-testid="end-overlay">
+          <div class="overlay__card">
+            <p class="overlay__emoji">🪐</p>
+            <h2 class="overlay__title">Jupiter reached!</h2>
+            <p class="overlay__text">More planets are coming soon. Great flying!</p>
+            <div class="overlay__buttons">
+              <button class="btn btn--green overlay__btn" id="playAgainButton" type="button">Fly Again 🔁</button>
+              <a class="btn btn--purple overlay__btn" href="../../index.html">⬅️ Back to Games</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p class="hint">
+      Tip: drag the rocket or use the arrow keys. Watch your shield bar — dodge the junk!
+    </p>
+
+    <script src="../lib/overlay-pause.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>

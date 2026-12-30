@@ -49,6 +49,39 @@ const OVERLAY_GAMES = [
       })),
   },
   {
+    id: "rocket-rush",
+    path: "/games/rocket-rush/index.html?test=1",
+    start: '[data-testid="start-button"]',
+    openOverlay: async (page, isTouch) => {
+      await page.evaluate(() => {
+        try {
+          window.localStorage.setItem("badri.rocket-rush.howto", "1");
+        } catch (e) {}
+      });
+      await page.reload();
+      const start = page.locator('[data-testid="start-button"]');
+      if (isTouch) await start.tap();
+      else await start.click();
+      await page.evaluate(() => window.__rocketRushTestApi.setFrozen(true));
+      const help = page.locator('[data-testid="help-button"]');
+      if (isTouch) await help.tap();
+      else await help.click();
+      await expect(page.getByTestId("help-overlay")).toBeVisible();
+    },
+    closeOverlay: async (page, isTouch) => {
+      const close = page.locator('[data-testid="close-help-button"]');
+      if (isTouch) await close.tap();
+      else await close.click();
+      if (await page.locator('[data-testid="pause-overlay"]').isVisible()) {
+        const resume = page.locator('[data-testid="resume-button"]');
+        if (isTouch) await resume.tap();
+        else await resume.click();
+      }
+      await page.evaluate(() => window.__rocketRushTestApi.setFrozen(false));
+    },
+    readState: async (page) => page.evaluate(() => window.__rocketRushTestApi.getState()),
+  },
+  {
     id: "memory-match",
     path: "/games/memory-match/index.html",
     start: '[data-testid="difficulty-easy"]',

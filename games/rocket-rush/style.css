@@ -1,0 +1,288 @@
+/* ==========================================================================
+   Rocket Rush — game-specific styles.
+   ========================================================================== */
+
+body.game-page {
+  background: linear-gradient(180deg, #0b1026 0%, #1a1f4a 35%, #2d3a7a 70%, #0b1026 100%);
+  color: var(--ink);
+  overflow-x: hidden;
+  overflow-y: auto;
+  --game-chrome: clamp(13rem, 28vh, 16rem);
+}
+
+.bar-buttons {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.btn--teal {
+  background: var(--teal);
+}
+
+/* Shield bar (full width under header) */
+.shield-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 0.15rem;
+}
+
+.shield-bar {
+  flex: 1;
+  height: clamp(14px, 2.4vw, 20px);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  border: 3px solid rgba(255, 255, 255, 0.65);
+  overflow: hidden;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.shield-bar__fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2d9cff, #5eb8ff);
+  transition: width 0.12s ease, background 0.2s ease;
+}
+
+.shield-bar.is-yellow .shield-bar__fill {
+  background: linear-gradient(90deg, #ffd60a, #ffe566);
+}
+
+.shield-bar.is-red .shield-bar__fill {
+  background: linear-gradient(90deg, #ff4d4d, #ff8080);
+}
+
+.shield-row__label {
+  font-size: clamp(0.75rem, 2vw, 0.9rem);
+  font-weight: 800;
+  color: #e8f0ff;
+  min-width: 5.5rem;
+  text-align: right;
+}
+
+/* Play shell: side distance rail + stage */
+.play-shell {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: clamp(0.35rem, 1.5vw, 0.75rem);
+  width: min(98vw, 1560px);
+  margin: 0 auto;
+}
+
+.distance-rail {
+  flex: 0 0 clamp(28px, 5vw, 44px);
+  display: flex;
+  justify-content: center;
+}
+
+.distance-rail__track {
+  position: relative;
+  width: 100%;
+  min-height: 200px;
+  align-self: stretch;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 3px solid rgba(255, 255, 255, 0.45);
+  overflow: hidden;
+}
+
+.distance-rail__fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: linear-gradient(0deg, #2ec46a, #7dff9e);
+  transition: height 0.08s linear;
+}
+
+.distance-rail__planet {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(1.1rem, 3vw, 1.5rem);
+  line-height: 1;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+}
+
+/* Stage — tall on phones, wider on Tesla / desktop landscape */
+.stage {
+  position: relative;
+  flex: 1;
+  width: min(96vw, calc((100dvh - var(--game-chrome)) * 0.5625), 520px);
+  max-height: calc(100dvh - var(--game-chrome));
+  aspect-ratio: 9 / 16;
+  margin: 0 auto;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 6px solid #fff;
+  box-shadow: var(--shadow-soft);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: grab;
+  background: #050814;
+}
+
+.stage:active {
+  cursor: grabbing;
+}
+
+@media (min-width: 880px), (min-aspect-ratio: 4/3) {
+  .play-shell {
+    align-items: center;
+  }
+
+  .distance-rail__track {
+    height: min(calc(100dvh - var(--game-chrome)), calc(96vw * 0.625));
+    max-height: calc(100dvh - var(--game-chrome));
+  }
+
+  .stage {
+    width: min(96vw, calc((100dvh - var(--game-chrome)) * 1.55), 1540px);
+    max-height: calc(100dvh - var(--game-chrome));
+    aspect-ratio: 16 / 10;
+  }
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.level-toast {
+  position: absolute;
+  top: 10%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.55rem 1.25rem;
+  background: linear-gradient(135deg, var(--yellow), #ffeb80);
+  border: 4px solid #fff;
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 8;
+  max-width: 92%;
+  text-align: center;
+}
+
+.level-toast.is-hidden {
+  display: none;
+}
+
+.level-toast__text {
+  font-size: clamp(1rem, 3.5vw, 1.5rem);
+  font-weight: 800;
+  color: #5a3200;
+}
+
+.hint {
+  text-align: center;
+  font-weight: 700;
+  color: #c8d8ff;
+  margin: 0 auto;
+  max-width: 42rem;
+  font-size: clamp(0.85rem, 2.2vw, 1rem);
+}
+
+body.game-page .game-bar__title {
+  color: #fff;
+}
+
+body.game-page .score-chip {
+  background: rgba(255, 255, 255, 0.95);
+}
+
+.overlay__card--help {
+  max-height: min(80dvh, 520px);
+  overflow-y: auto;
+  text-align: left;
+}
+
+.help-section {
+  margin-bottom: 0.85rem;
+}
+
+.help-section__title {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+
+.help-section__text {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.btn--help-start {
+  background: var(--blue);
+}
+
+.overlay .btn:active {
+  transform: translateY(3px);
+  box-shadow: var(--shadow-press);
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(8, 12, 32, 0.55);
+  backdrop-filter: blur(3px);
+  z-index: 10;
+}
+
+.overlay.is-hidden {
+  display: none;
+}
+
+.overlay__card {
+  width: min(94%, 520px);
+  max-height: 100%;
+  overflow: auto;
+  padding: clamp(1rem, 3vh, 1.75rem) clamp(1rem, 4vw, 2rem);
+  text-align: center;
+  background: #fff;
+  border: 6px solid var(--yellow);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+}
+
+.overlay__emoji {
+  margin: 0;
+  font-size: clamp(2.5rem, 8vw, 3.5rem);
+}
+
+.overlay__title {
+  margin: 0.35rem 0 0.75rem;
+  font-size: clamp(1.35rem, 4vw, 1.85rem);
+}
+
+.overlay__text {
+  margin: 0 0 1rem;
+  font-size: clamp(0.95rem, 2.6vw, 1.1rem);
+  line-height: 1.45;
+}
+
+.overlay__buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.overlay__btn {
+  width: min(100%, 320px);
+}
