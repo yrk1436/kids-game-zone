@@ -510,6 +510,152 @@ test.describe("Rocket Rush — real play", () => {
   });
 });
 
+async function stageCenterClient(page) {
+  const box = await page.getByTestId("rocket-stage").boundingBox();
+  expect(box).toBeTruthy();
+  return { x: box.x + box.width * 0.5, y: box.y + box.height * 0.78 };
+}
+
+async function releaseStagePointer(page, isTouch) {
+  const { x, y } = await stageCenterClient(page);
+  if (isTouch) {
+    await page.evaluate(
+      ({ x, y }) =>
+        document.getElementById("stage").dispatchEvent(
+          new PointerEvent("pointerup", {
+            clientX: x,
+            clientY: y,
+            pointerId: 1,
+            pointerType: "touch",
+            bubbles: true,
+            buttons: 0,
+          })
+        ),
+      { x, y }
+    );
+  } else {
+    await page.mouse.up();
+  }
+}
+
+async function pressStagePointer(page, isTouch) {
+  const { x, y } = await stageCenterClient(page);
+  if (isTouch) {
+    await page.evaluate(
+      ({ x, y }) =>
+        document.getElementById("stage").dispatchEvent(
+          new PointerEvent("pointerdown", {
+            clientX: x,
+            clientY: y,
+            pointerId: 1,
+            pointerType: "touch",
+            bubbles: true,
+            buttons: 1,
+          })
+        ),
+      { x, y }
+    );
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+  }
+}
+
+async function waitForLevelTwoNoFurtherInput(page, isTouch) {
+  await dismissBlockingOverlays(page, isTouch);
+  let landAt = 0;
+  await expect
+    .poll(async () => {
+      await dismissBlockingOverlays(page, isTouch);
+      const data = await page.evaluate(() => {
+        const api = window.__rocketRushTestApi;
+        return {
+          routeLevel: api.getState().routeLevel,
+          landAt: api.getLastLevelLandAt(),
+          atPlay: api.isRocketAtPlayPosition(),
+          phase: api.getPhase(),
+        };
+      });
+      if (data.routeLevel >= 2 && data.landAt > 0) landAt = data.landAt;
+      return data.routeLevel >= 2;
+    }, { timeout: 90000 })
+    .toBeTruthy();
+
+  await expect
+    .poll(async () => {
+      return page.evaluate(({ landAt }) => {
+        const api = window.__rocketRushTestApi;
+        if (api.getState().routeLevel < 2) return false;
+        if (!api.isRocketAtPlayPosition() || api.getPhase() !== "running") return false;
+        if (landAt > 0) {
+          return performance.now() - landAt <= 3000;
+        }
+        return true;
+      }, { landAt });
+    }, { timeout: 4000 })
+    .toBeTruthy();
+
+  return landAt;
+}
+
+test.describe("Rocket Rush — level end rocket reset", () => {
+  test("rocket returns to play position without tap after pointer released", async ({ page }, testInfo) => {
+    const projectName = testInfo.project.name;
+    if (!SNAPSHOT_PROJECTS.has(projectName)) {
+      test.skip();
+      return;
+    }
+    const isTouch = !!testInfo.project.use.hasTouch;
+
+    await startRunning(page, isTouch, { skipHowto: true, accel: 4 });
+
+    await pressStagePointer(page, isTouch);
+    await page.waitForTimeout(200);
+    await releaseStagePointer(page, isTouch);
+
+    await expect
+      .poll(async () => {
+        const s = await page.evaluate(() => window.__rocketRushTestApi.getState());
+        return s.distanceGoal > 0 && s.distance / s.distanceGoal >= 0.35;
+      }, { timeout: 60000 })
+      .toBeTruthy();
+
+    await waitForLevelTwoNoFurtherInput(page, isTouch);
+
+    const rocket = await page.evaluate(() => window.__rocketRushTestApi.getRocket());
+    expect(Math.abs(rocket.y - rocket.playY)).toBeLessThanOrEqual(28);
+    await saveStageShot(page, "rocket-after-landing", projectName);
+  });
+
+  test("rocket returns to play position with pointer held through dash", async ({ page }, testInfo) => {
+    const projectName = testInfo.project.name;
+    if (!SNAPSHOT_PROJECTS.has(projectName)) {
+      test.skip();
+      return;
+    }
+    const isTouch = !!testInfo.project.use.hasTouch;
+
+    await startRunning(page, isTouch, { skipHowto: true, accel: 4 });
+
+    await expect
+      .poll(async () => {
+        const s = await page.evaluate(() => window.__rocketRushTestApi.getState());
+        return s.distance / s.distanceGoal >= 0.55;
+      }, { timeout: 55000 })
+      .toBeTruthy();
+
+    await pressStagePointer(page, isTouch);
+
+    await waitForLevelTwoNoFurtherInput(page, isTouch);
+
+    const rocket = await page.evaluate(() => window.__rocketRushTestApi.getRocket());
+    expect(Math.abs(rocket.y - rocket.playY)).toBeLessThanOrEqual(28);
+
+    await releaseStagePointer(page, isTouch);
+    await saveStageShot(page, "rocket-after-landing-held", projectName);
+  });
+});
+
 test.describe("Rocket Rush hub tile", () => {
   test("tile matches grid footprint", async ({ page }, testInfo) => {
     if (!SNAPSHOT_PROJECTS.has(testInfo.project.name)) {

@@ -165,7 +165,9 @@
     hitFlash: 0,
     shake: 0,
     dashT: 0,
+    dashDuration: CONFIG.DASH_SECONDS,
     dashCount: 0,
+    lastLevelLandAt: 0,
 
     rocket: {
       x: CONFIG.WORLD_W / 2,
@@ -529,10 +531,19 @@
     lastTime = 0;
   }
 
+  function resetRocketToPlayPosition() {
+    game.rocket.x = worldW() / 2;
+    game.rocket.y = CONFIG.ROCKET_Y;
+    game.rocket.vx = 0;
+    game.pointerDown = false;
+    game.pointerId = -1;
+  }
+
   function startDash() {
     phase = "dash";
     game.dashCount += 1;
-    game.dashT = CONFIG.DASH_SECONDS * (E2E_MODE ? 1.35 : 1);
+    game.dashDuration = CONFIG.DASH_SECONDS * (E2E_MODE ? 1.35 : 1);
+    game.dashT = game.dashDuration;
     if (E2E_MODE) stage.dataset.rocketDash = "1";
     game.invuln = CONFIG.DASH_SECONDS + CONFIG.LANDING_SECONDS + 2;
     game.pointerDown = false;
@@ -575,6 +586,8 @@
     routeValue.textContent = String(next.level);
     updateHud();
     showLevelMessage(next.fromEmoji + " → " + next.toEmoji + " — Faster!", true);
+    resetRocketToPlayPosition();
+    game.lastLevelLandAt = performance.now();
     phase = "running";
     lastTime = 0;
   }
@@ -590,7 +603,7 @@
 
     if (phase === "dash") {
       game.dashT -= dt;
-      const dashProg = 1 - game.dashT / CONFIG.DASH_SECONDS;
+      const dashProg = 1 - game.dashT / game.dashDuration;
       const dashEase = 1 - Math.pow(1 - clamp(dashProg, 0, 1), 2.2);
       const dashTop = CONFIG.WORLD_H * 0.2;
       game.rocket.y = lerp(CONFIG.ROCKET_Y, dashTop, dashEase);
@@ -919,10 +932,21 @@
       const o = game.obstacles[i];
       const spec = OBSTACLE_TYPES[o.type];
       const oy = o.y;
+      const size = Math.max(o.w, o.h);
       ctx.save();
       ctx.translate(o.x, oy);
       ctx.rotate(o.angle);
-      ctx.font = Math.max(o.w, o.h) + 'px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+      const halo = ctx.createRadialGradient(0, 0, size * 0.08, 0, 0, size * 0.72);
+      halo.addColorStop(0, "rgba(255, 255, 255, 0.42)");
+      halo.addColorStop(0.55, "rgba(220, 230, 255, 0.18)");
+      halo.addColorStop(1, "rgba(120, 140, 180, 0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowColor = "rgba(255, 248, 220, 0.95)";
+      ctx.shadowBlur = Math.max(10, size * 0.16);
+      ctx.font = size + 'px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(spec.emoji, 0, 0);
@@ -968,10 +992,11 @@
     try {
       stage.setPointerCapture(e.pointerId);
     } catch (err) {}
-    applyPointerTarget(pointerWorld(e));
+    if (phase === "running") applyPointerTarget(pointerWorld(e));
   }
 
   function applyPointerTarget(p) {
+    if (phase !== "running") return;
     game.rocket.x = p.x;
     const targetY = p.y - CONFIG.TOUCH_LIFT;
     game.rocket.y = clamp(targetY, CONFIG.ROCKET_Y - CONFIG.ROCKET_Y_FLEX, CONFIG.ROCKET_Y + 12);
@@ -979,7 +1004,7 @@
 
   function onPointerMove(e) {
     if (!game.pointerDown) return;
-    if (phase !== "running" && phase !== "landing" && phase !== "dash") return;
+    if (phase !== "running") return;
     if (e.pointerId !== undefined && game.pointerId !== e.pointerId) return;
     e.preventDefault();
     applyPointerTarget(pointerWorld(e));
@@ -1164,7 +1189,16 @@
         w: CONFIG.ROCKET_W,
         h: CONFIG.ROCKET_H,
         padding: CONFIG.ROCKET_PADDING,
+        playY: CONFIG.ROCKET_Y,
       };
+    },
+    isRocketAtPlayPosition: function () {
+      if (phase !== "running") return false;
+      const dy = Math.abs(game.rocket.y - CONFIG.ROCKET_Y);
+      return dy <= 28 && game.rocket.y > CONFIG.WORLD_H * 0.68;
+    },
+    getLastLevelLandAt: function () {
+      return game.lastLevelLandAt;
     },
     getObstacles: function () {
       return game.obstacles.map(function (o) {
