@@ -11,9 +11,9 @@
 
     ROCKET_Y: 820,
     ROCKET_Y_FLEX: 50,
-    ROCKET_W: 36,
-    ROCKET_H: 56,
-    ROCKET_PADDING: 8,
+    ROCKET_W: 50,
+    ROCKET_H: 76,
+    ROCKET_PADDING: 10,
     TOUCH_LIFT: 72,
 
     MAX_LIVES: 3,
@@ -25,18 +25,24 @@
     SPEED_FACTOR_MAX: 2,
 
     TOAST_SECONDS: 2.4,
-    LANDING_SECONDS: 2.2,
+    LANDING_SECONDS: 1.1,
+    DASH_SECONDS: 1.65,
+
+    STAR_RADIUS: 20,
+    STAR_POINTS: 15,
+    STAR_COMBO_WINDOW: 1.2,
+    STAR_SPAWN_EVERY: [0.75, 1.45],
 
     STORAGE_SOUND: "badri.rocket-rush.sound",
     STORAGE_HOWTO: "badri.rocket-rush.howto",
   };
 
   const OBSTACLE_TYPES = {
-    junk: { id: "junk", baseDamage: 5, w: 26, h: 22, emoji: "🛰️", spin: 2.5 },
-    meteorSmall: { id: "meteorSmall", baseDamage: 10, w: 22, h: 22, emoji: "☄️", spin: 3 },
-    meteorMed: { id: "meteorMed", baseDamage: 20, w: 34, h: 34, emoji: "🌑", spin: 2 },
-    satellite: { id: "satellite", baseDamage: 15, w: 44, h: 22, emoji: "📡", spin: 1, drift: 90 },
-    asteroidBig: { id: "asteroidBig", baseDamage: 35, w: 58, h: 58, emoji: "🪨", spin: 0.8 },
+    junk: { id: "junk", baseDamage: 5, w: 30, h: 26, emoji: "🛰️", spin: 2.5 },
+    meteorSmall: { id: "meteorSmall", baseDamage: 10, w: 34, h: 34, emoji: "☄️", spin: 3 },
+    meteorMed: { id: "meteorMed", baseDamage: 20, w: 50, h: 50, emoji: "🌑", spin: 2 },
+    satellite: { id: "satellite", baseDamage: 15, w: 54, h: 28, emoji: "📡", spin: 1, drift: 90 },
+    asteroidBig: { id: "asteroidBig", baseDamage: 35, w: 96, h: 96, emoji: "🪨", spin: 0.8 },
   };
 
   /** @type {Array<object>} */
@@ -50,7 +56,7 @@
       welcome: "Welcome to the Moon!",
       distance: 5200,
       scrollSpeed: 195,
-      spawnEvery: [0.55, 1.05],
+      spawnEvery: [0.62, 1.12],
       pool: ["junk", "junk", "meteorSmall", "meteorSmall"],
     },
     {
@@ -111,6 +117,8 @@
   const distanceFill = document.getElementById("distanceFill");
   const distancePlanet = document.getElementById("distancePlanet");
   const routeValue = document.getElementById("routeValue");
+  const starValue = document.getElementById("starValue");
+  const scoreValue = document.getElementById("scoreValue");
   const livesValue = document.getElementById("livesValue");
   const levelToast = document.getElementById("levelToast");
   const levelToastText = document.getElementById("levelToastText");
@@ -124,7 +132,7 @@
   const startBrief = document.getElementById("startBrief");
   const startHelpButton = document.getElementById("startHelpButton");
 
-  /** @type {"ready"|"running"|"paused"|"help"|"landing"|"livesReset"|"complete"} */
+  /** @type {"ready"|"running"|"paused"|"help"|"dash"|"landing"|"livesReset"|"complete"} */
   let phase = "ready";
   let helpReturnPhase = "ready";
   let pauseReason = "";
@@ -147,9 +155,16 @@
     scroll: 0,
     scrollSpeed: ROUTES[0].scrollSpeed,
     spawnTimer: 0.4,
+    starSpawnTimer: 0.5,
+    score: 0,
+    starsCollected: 0,
+    combo: 0,
+    comboTimer: 0,
     invuln: 0,
     hitFlash: 0,
     shake: 0,
+    dashT: 0,
+    dashCount: 0,
 
     rocket: {
       x: CONFIG.WORLD_W / 2,
@@ -158,7 +173,9 @@
     },
 
     obstacles: [],
-    stars: [],
+    pickups: [],
+    sparkles: [],
+    bgStars: [],
     planetY: -280,
     landingT: 0,
     toastT: 0,
@@ -174,7 +191,7 @@
   }
 
   function isGameplayActive() {
-    return phase === "running" || phase === "landing";
+    return phase === "running" || phase === "landing" || phase === "dash";
   }
 
   function worldW() {
@@ -223,14 +240,15 @@
     return lerp(CONFIG.SPEED_FACTOR_MIN, CONFIG.SPEED_FACTOR_MAX, t);
   }
 
-  function resetStars() {
-    game.stars.length = 0;
-    for (let i = 0; i < 80; i++) {
-      game.stars.push({
+  function resetBgStars() {
+    game.bgStars.length = 0;
+    for (let i = 0; i < 110; i++) {
+      game.bgStars.push({
         x: Math.random() * worldW(),
         y: Math.random() * CONFIG.WORLD_H,
-        s: Math.random() * 2 + 0.5,
-        spd: randRange(0.25, 0.85),
+        s: Math.random() * 1.8 + 0.35,
+        spd: randRange(0.3, 1),
+        twinkle: Math.random() * Math.PI * 2,
       });
     }
   }
@@ -244,17 +262,27 @@
     game.scroll = 0;
     game.scrollSpeed = route.scrollSpeed;
     game.spawnTimer = 0.35;
+    game.starSpawnTimer = 0.45;
     game.invuln = 0;
     game.hitFlash = 0;
     game.shake = 0;
+    game.dashT = 0;
     game.obstacles.length = 0;
+    game.pickups.length = 0;
+    game.sparkles.length = 0;
     game.planetY = -320;
     game.landingT = 0;
     game.toastT = 0;
+    if (!keepRoute) {
+      game.score = 0;
+      game.starsCollected = 0;
+      game.combo = 0;
+      game.comboTimer = 0;
+    }
     game.rocket.x = worldW() / 2;
     game.rocket.y = CONFIG.ROCKET_Y;
     game.rocket.vx = 0;
-    resetStars();
+    resetBgStars();
     updateHud();
   }
 
@@ -282,7 +310,7 @@
   }
 
   function pauseRun(reason) {
-    if (phase !== "running" && phase !== "landing") return;
+    if (phase !== "running" && phase !== "landing" && phase !== "dash") return;
     helpReturnPhase = phase;
     phase = "paused";
     pauseReason = reason || "manual";
@@ -293,13 +321,14 @@
   function resumeRun() {
     if (phase !== "paused") return;
     hideOverlay(pauseOverlay);
-    phase = helpReturnPhase === "landing" ? "landing" : "running";
+    if (helpReturnPhase === "landing" || helpReturnPhase === "dash") phase = helpReturnPhase;
+    else phase = "running";
     pauseReason = "";
     lastTime = 0;
   }
 
   function showHelp(fromStart) {
-    if (phase === "running" || phase === "landing") {
+    if (phase === "running" || phase === "landing" || phase === "dash") {
       helpReturnPhase = phase;
       pauseRun("help");
       hideOverlay(pauseOverlay);
@@ -316,7 +345,7 @@
 
   function hideHelp() {
     hideOverlay(helpOverlay);
-    if (helpReturnPhase === "running" || helpReturnPhase === "landing") {
+    if (helpReturnPhase === "running" || helpReturnPhase === "landing" || helpReturnPhase === "dash") {
       phase = helpReturnPhase;
       lastTime = 0;
     } else if (helpReturnPhase === "paused") {
@@ -373,6 +402,8 @@
     livesValue.textContent = hearts.join("");
     routeValue.textContent = String(route.level);
     distancePlanet.textContent = route.toEmoji;
+    if (starValue) starValue.textContent = String(game.starsCollected);
+    if (scoreValue) scoreValue.textContent = String(game.score);
   }
 
   function showLevelMessage(text, short) {
@@ -408,6 +439,43 @@
     };
     game.obstacles.push(obs);
     return obs;
+  }
+
+  function spawnPickup() {
+    const r = CONFIG.STAR_RADIUS;
+    const margin = r + 24;
+    game.pickups.push({
+      x: randRange(margin, worldW() - margin),
+      y: -r - randRange(16, 110),
+      vy: randRange(95, 165) + game.scrollSpeed * 0.18,
+      pulse: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function addStarSparkles(x, y) {
+    for (let i = 0; i < 12; i++) {
+      const a = (Math.PI * 2 * i) / 12 + Math.random() * 0.4;
+      game.sparkles.push({
+        x: x,
+        y: y,
+        vx: Math.cos(a) * randRange(80, 220),
+        vy: Math.sin(a) * randRange(80, 220),
+        life: randRange(0.35, 0.65),
+      });
+    }
+  }
+
+  function collectPickup(pick) {
+    if (game.comboTimer > 0) game.combo += 1;
+    else game.combo = 1;
+    game.comboTimer = CONFIG.STAR_COMBO_WINDOW;
+    const mult = 1 + (game.combo - 1) * 0.55;
+    const pts = Math.round(CONFIG.STAR_POINTS * mult);
+    game.score += pts;
+    game.starsCollected += 1;
+    addStarSparkles(pick.x, pick.y);
+    playStarCollect(game.combo);
+    updateHud();
   }
 
   function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh, pad) {
@@ -460,12 +528,25 @@
     lastTime = 0;
   }
 
+  function startDash() {
+    phase = "dash";
+    game.dashCount += 1;
+    game.dashT = CONFIG.DASH_SECONDS;
+    game.invuln = CONFIG.DASH_SECONDS + CONFIG.LANDING_SECONDS + 2;
+    game.pointerDown = false;
+    game.hitFlash = 0;
+    game.shake = 0;
+    const route = getRoute();
+    game.bannerText = route.welcome;
+    game.planetY = game.rocket.y - 40;
+  }
+
   function startLanding() {
     phase = "landing";
     game.landingT = CONFIG.LANDING_SECONDS;
     const route = getRoute();
     game.bannerText = route.welcome;
-    game.planetY = -300;
+    if (game.planetY < game.rocket.y - 80) game.planetY = game.rocket.y - 80;
   }
 
   function finishLanding() {
@@ -496,7 +577,7 @@
   }
 
   function update(dt) {
-    if (phase !== "running" && phase !== "landing") return;
+    if (phase !== "running" && phase !== "landing" && phase !== "dash") return;
     if (hasModalOpen()) return;
 
     if (game.toastT > 0) {
@@ -504,12 +585,50 @@
       if (game.toastT <= 0) hideLevelToast();
     }
 
+    if (phase === "dash") {
+      game.dashT -= dt;
+      const dashProg = 1 - game.dashT / CONFIG.DASH_SECONDS;
+      const dashEase = 1 - Math.pow(1 - clamp(dashProg, 0, 1), 2.2);
+      const dashTop = CONFIG.WORLD_H * 0.2;
+      game.rocket.y = lerp(CONFIG.ROCKET_Y, dashTop, dashEase);
+      game.rocket.x = lerp(game.rocket.x, worldW() / 2, dt * 5);
+      game.scrollSpeed = lerp(game.scrollSpeed, getRoute().scrollSpeed * 1.35, dt * 3);
+      game.scroll += game.scrollSpeed * dt * 2.2;
+
+      for (let i = game.obstacles.length - 1; i >= 0; i--) {
+        game.obstacles[i].y -= 680 * dt;
+        if (game.obstacles[i].y < -120) game.obstacles.splice(i, 1);
+      }
+      for (let i = game.pickups.length - 1; i >= 0; i--) {
+        game.pickups[i].y -= 720 * dt;
+        if (game.pickups[i].y < -80) game.pickups.splice(i, 1);
+      }
+
+      game.planetY = lerp(game.planetY, game.rocket.y - 100, dt * 2.8);
+
+      for (let i = 0; i < game.bgStars.length; i++) {
+        const s = game.bgStars[i];
+        s.y += game.scrollSpeed * s.spd * 0.22 * dt;
+        s.twinkle += dt * 2;
+        if (s.y > CONFIG.WORLD_H) {
+          s.y = -4;
+          s.x = Math.random() * worldW();
+        }
+      }
+
+      if (game.dashT <= 0) startLanding();
+      updateHud();
+      return;
+    }
+
     if (phase === "landing") {
       game.landingT -= dt;
-      game.scrollSpeed = lerp(game.scrollSpeed, 40, dt * 2);
+      game.scrollSpeed = lerp(game.scrollSpeed, 42, dt * 2.5);
       game.scroll += game.scrollSpeed * dt;
-      game.planetY = lerp(game.planetY, game.rocket.y - 120, 1 - game.landingT / CONFIG.LANDING_SECONDS);
-      game.rocket.x = lerp(game.rocket.x, worldW() / 2, dt * 2);
+      const landProg = 1 - game.landingT / CONFIG.LANDING_SECONDS;
+      game.planetY = lerp(game.planetY, game.rocket.y - 95, landProg);
+      game.rocket.y = lerp(game.rocket.y, game.planetY + 72, landProg * 0.92);
+      game.rocket.x = lerp(game.rocket.x, worldW() / 2, dt * 2.8);
       if (game.landingT <= 0) finishLanding();
       updateHud();
       return;
@@ -525,9 +644,14 @@
 
     if (game.distance >= route.distance) {
       game.distance = route.distance;
-      startLanding();
+      startDash();
       updateHud();
       return;
+    }
+
+    if (game.comboTimer > 0) {
+      game.comboTimer -= dt;
+      if (game.comboTimer <= 0) game.combo = 0;
     }
 
     // Rocket motion
@@ -545,6 +669,35 @@
       spawnObstacle();
       const span = route.spawnEvery;
       game.spawnTimer = randRange(span[0], span[1]);
+    }
+
+    game.starSpawnTimer -= dt;
+    if (game.starSpawnTimer <= 0) {
+      spawnPickup();
+      game.starSpawnTimer = randRange(CONFIG.STAR_SPAWN_EVERY[0], CONFIG.STAR_SPAWN_EVERY[1]);
+    }
+
+    const collectR = CONFIG.STAR_RADIUS + CONFIG.ROCKET_W * 0.34;
+    for (let i = game.pickups.length - 1; i >= 0; i--) {
+      const p = game.pickups[i];
+      p.y += (p.vy + game.scrollSpeed * 0.18) * dt;
+      p.pulse += dt * 5;
+      const dx = p.x - game.rocket.x;
+      const dy = p.y - game.rocket.y;
+      if (dx * dx + dy * dy < collectR * collectR) {
+        collectPickup(p);
+        game.pickups.splice(i, 1);
+        continue;
+      }
+      if (p.y > CONFIG.WORLD_H + 60) game.pickups.splice(i, 1);
+    }
+
+    for (let i = game.sparkles.length - 1; i >= 0; i--) {
+      const sp = game.sparkles[i];
+      sp.life -= dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      if (sp.life <= 0) game.sparkles.splice(i, 1);
     }
 
     for (let i = game.obstacles.length - 1; i >= 0; i--) {
@@ -580,9 +733,10 @@
     if (game.hitFlash > 0) game.hitFlash -= dt;
     if (game.shake > 0) game.shake -= dt;
 
-    for (let i = 0; i < game.stars.length; i++) {
-      const s = game.stars[i];
-      s.y += (game.scrollSpeed * s.spd * 0.08) * dt;
+    for (let i = 0; i < game.bgStars.length; i++) {
+      const s = game.bgStars[i];
+      s.y += game.scrollSpeed * s.spd * 0.08 * dt;
+      s.twinkle += dt * 1.6;
       if (s.y > CONFIG.WORLD_H) {
         s.y = -4;
         s.x = Math.random() * worldW();
@@ -592,7 +746,8 @@
     updateHud();
   }
 
-  function drawRocket(x, y, flash) {
+  function drawRocket(x, y, flash, flameScale) {
+    flameScale = flameScale || 1;
     const w = CONFIG.ROCKET_W;
     const h = CONFIG.ROCKET_H;
     const flicker = Math.sin(performance.now() / 70) * 4;
@@ -647,7 +802,7 @@
     ctx.stroke();
 
     // Flame
-    const flameH = 20 + flicker;
+    const flameH = (20 + flicker) * flameScale;
     const grad = ctx.createLinearGradient(0, h * 0.42, 0, h * 0.42 + flameH);
     grad.addColorStop(0, "#ffe566");
     grad.addColorStop(0.45, "#ff9f1c");
@@ -668,6 +823,56 @@
     ctx.restore();
   }
 
+  function drawPickupStar(x, y, pulse) {
+    const r = CONFIG.STAR_RADIUS * (1 + Math.sin(pulse) * 0.08);
+    ctx.save();
+    ctx.translate(x, y);
+    const glow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.2);
+    glow.addColorStop(0, "rgba(255, 244, 160, 0.95)");
+    glow.addColorStop(0.45, "rgba(255, 200, 50, 0.55)");
+    glow.addColorStop(1, "rgba(255, 160, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffe566";
+    ctx.strokeStyle = "#fff9c4";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = (Math.PI * 2 * i) / 5 - Math.PI / 2;
+      const ox = Math.cos(a) * r;
+      const oy = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(ox, oy);
+      else ctx.lineTo(ox, oy);
+      const a2 = a + Math.PI / 5;
+      ctx.lineTo(Math.cos(a2) * r * 0.42, Math.sin(a2) * r * 0.42);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawDashStreaks() {
+    const t = performance.now() / 1000;
+    ctx.save();
+    ctx.strokeStyle = "rgba(180, 210, 255, 0.55)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 18; i++) {
+      const x = (i * 97 + t * 140) % worldW();
+      const h = 40 + (i % 5) * 22;
+      const y = ((t * 420 + i * 130) % (CONFIG.WORLD_H + h)) - h;
+      ctx.globalAlpha = 0.25 + (i % 3) * 0.12;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 4, y + h);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawPlanet(y, emoji) {
     ctx.save();
     ctx.translate(worldW() / 2, y);
@@ -682,15 +887,29 @@
     ctx.fillStyle = "#070b18";
     ctx.fillRect(0, 0, worldW(), CONFIG.WORLD_H);
 
-    for (let i = 0; i < game.stars.length; i++) {
-      const s = game.stars[i];
-      ctx.fillStyle = "rgba(255,255,255," + (0.35 + s.spd * 0.4) + ")";
+    for (let i = 0; i < game.bgStars.length; i++) {
+      const s = game.bgStars[i];
+      const tw = 0.5 + 0.22 * Math.sin(s.twinkle);
+      ctx.fillStyle = "rgba(210, 225, 255, " + (0.22 + s.spd * 0.18) * tw + ")";
       ctx.fillRect(s.x, s.y, s.s, s.s);
     }
 
+    if (phase === "dash") drawDashStreaks();
+
     const route = getRoute();
-    if (phase === "landing" || game.planetY > -400) {
+    if (phase === "landing" || phase === "dash" || game.planetY > -400) {
       drawPlanet(game.planetY, route.toEmoji);
+    }
+
+    for (let i = 0; i < game.pickups.length; i++) {
+      const p = game.pickups[i];
+      drawPickupStar(p.x, p.y, p.pulse);
+    }
+
+    for (let i = 0; i < game.sparkles.length; i++) {
+      const sp = game.sparkles[i];
+      ctx.fillStyle = "rgba(255, 245, 150, " + clamp(sp.life * 2, 0, 1) + ")";
+      ctx.fillRect(sp.x - 2, sp.y - 2, 4, 4);
     }
 
     for (let i = 0; i < game.obstacles.length; i++) {
@@ -708,7 +927,8 @@
     }
 
     const flash = game.invuln > 0 && game.hitFlash > 0;
-    drawRocket(game.rocket.x, game.rocket.y, flash);
+    const flameScale = phase === "dash" ? 2.4 : 1;
+    drawRocket(game.rocket.x, game.rocket.y, flash, flameScale);
   }
 
   let lastTime = 0;
@@ -756,7 +976,7 @@
 
   function onPointerMove(e) {
     if (!game.pointerDown) return;
-    if (phase !== "running" && phase !== "landing") return;
+    if (phase !== "running" && phase !== "landing" && phase !== "dash") return;
     if (e.pointerId !== undefined && game.pointerId !== e.pointerId) return;
     e.preventDefault();
     applyPointerTarget(pointerWorld(e));
@@ -783,7 +1003,7 @@
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") game.keys.left = true;
     if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") game.keys.right = true;
     if (e.key === " " || e.key === "Escape") {
-      if (phase === "running" || phase === "landing") pauseRun("key");
+      if (phase === "running" || phase === "landing" || phase === "dash") pauseRun("key");
     }
   });
   document.addEventListener("keyup", function (e) {
@@ -800,7 +1020,7 @@
     resumeRun();
   });
   document.getElementById("pauseButton").addEventListener("click", function () {
-    if (phase === "running" || phase === "landing") pauseRun("button");
+    if (phase === "running" || phase === "landing" || phase === "dash") pauseRun("button");
     else if (phase === "paused") resumeRun();
   });
   document.getElementById("helpButton").addEventListener("click", function () {
@@ -830,7 +1050,7 @@
   if (window.BadriOverlayPause) {
     window.BadriOverlayPause.installVisibilityPause({
       isRunning: function () {
-        return phase === "running" || phase === "landing";
+        return phase === "running" || phase === "landing" || phase === "dash";
       },
       onPause: function () {
         pausedForTabHidden = true;
@@ -877,6 +1097,12 @@
     tone(180, 0.15, "sawtooth", 0.07);
   }
 
+  function playStarCollect(combo) {
+    const base = 520 + Math.min(combo, 6) * 45;
+    tone(base, 0.12, "sine", 0.06);
+    tone(base * 1.35, 0.08, "sine", 0.04);
+  }
+
   const soundButton = document.getElementById("soundButton");
   soundOn = loadSoundPref();
   function renderSoundButton() {
@@ -921,15 +1147,36 @@
         speedFactor: Math.round(speedFactor() * 100) / 100,
         obstacleCount: game.obstacles.length,
         lastHitType: lastHitType,
+        score: game.score,
+        starsCollected: game.starsCollected,
+        combo: game.combo,
+        dashT: game.dashT,
+        dashCount: game.dashCount,
       };
     },
     getRocket: function () {
-      return { x: game.rocket.x, y: game.rocket.y };
+      return {
+        x: game.rocket.x,
+        y: game.rocket.y,
+        w: CONFIG.ROCKET_W,
+        h: CONFIG.ROCKET_H,
+        padding: CONFIG.ROCKET_PADDING,
+      };
     },
     getObstacles: function () {
       return game.obstacles.map(function (o) {
-        return { type: o.type, x: o.x, y: o.y };
+        return { type: o.type, x: o.x, y: o.y, w: o.w, h: o.h };
       });
+    },
+    getPickups: function () {
+      return game.pickups.map(function (p) {
+        return { x: p.x, y: p.y, r: CONFIG.STAR_RADIUS };
+      });
+    },
+    getObstacleSpec: function (type) {
+      const spec = OBSTACLE_TYPES[type];
+      if (!spec) return null;
+      return { w: spec.w, h: spec.h, baseDamage: spec.baseDamage };
     },
     expectedDamage: function (type) {
       const spec = OBSTACLE_TYPES[type];

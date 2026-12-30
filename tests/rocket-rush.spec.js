@@ -179,6 +179,17 @@ test.describe("Rocket Rush — real play", () => {
       expect(view.worldW).toBeGreaterThan(view.worldH);
     }
 
+    const rocketSize = await page.evaluate(() => window.__rocketRushTestApi.getRocket());
+    expect(rocketSize.w).toBeGreaterThanOrEqual(48);
+    expect(rocketSize.w).toBeLessThanOrEqual(54);
+    expect(rocketSize.h).toBeGreaterThanOrEqual(72);
+    expect(rocketSize.h).toBeLessThanOrEqual(82);
+    expect(rocketSize.padding).toBeGreaterThanOrEqual(8);
+
+    const bigSpec = await page.evaluate(() => window.__rocketRushTestApi.getObstacleSpec("asteroidBig"));
+    expect(bigSpec.w).toBeGreaterThanOrEqual(90);
+    expect(bigSpec.h).toBeGreaterThanOrEqual(90);
+
     const level1Speed = await page.evaluate(() => window.__rocketRushTestApi.getState().scrollSpeed);
 
     await expect
@@ -188,6 +199,68 @@ test.describe("Rocket Rush — real play", () => {
       .toBeGreaterThan(1);
 
     await saveStageShot(page, "rocket-level1-obstacles", projectName);
+
+    await expect
+      .poll(async () => page.evaluate(() => window.__rocketRushTestApi.getPickups().length), {
+        timeout: 20000,
+      })
+      .toBeGreaterThan(0);
+
+    let starsShot = false;
+    const hasStarsAndJunk = await page.evaluate(() => {
+      const api = window.__rocketRushTestApi;
+      return api.getPickups().length > 0 && api.getState().obstacleCount > 0;
+    });
+    if (hasStarsAndJunk) {
+      await saveStageShot(page, "rocket-stars-level1", projectName);
+      starsShot = true;
+    }
+
+    const shieldBeforeStar = await page.evaluate(() => window.__rocketRushTestApi.getState().shield);
+    const scoreBeforeStar = await page.evaluate(() => window.__rocketRushTestApi.getState().score);
+    let collected = false;
+    for (let attempt = 0; attempt < 45 && !collected; attempt++) {
+      const pick = await page.evaluate(() => {
+        const api = window.__rocketRushTestApi;
+        const list = api.getPickups();
+        if (!list.length) return null;
+        let best = list[0];
+        let bestY = best.y;
+        for (const p of list) {
+          if (p.y > bestY) {
+            bestY = p.y;
+            best = p;
+          }
+        }
+        return best;
+      });
+      if (pick && pick.y > WORLD_H * 0.35 && pick.y < WORLD_H * 0.92) {
+        await steerRocketToWorld(page, pick.x, pick.y + 40, isTouch);
+        await page.waitForTimeout(220);
+      } else {
+        await page.waitForTimeout(150);
+      }
+      const st = await page.evaluate(() => window.__rocketRushTestApi.getState());
+      if (st.score > scoreBeforeStar && st.starsCollected >= 1) collected = true;
+    }
+    expect(collected).toBeTruthy();
+    const afterStar = await page.evaluate(() => window.__rocketRushTestApi.getState());
+    expect(afterStar.shield).toBeGreaterThanOrEqual(shieldBeforeStar - 0.5);
+
+    const scoreAfterFirst = afterStar.score;
+    let comboOk = false;
+    for (let attempt = 0; attempt < 50 && !comboOk; attempt++) {
+      const pick = await page.evaluate(() => {
+        const list = window.__rocketRushTestApi.getPickups();
+        if (!list.length) return null;
+        return list.reduce((a, b) => (a.y > b.y ? a : b));
+      });
+      if (pick) await steerRocketToWorld(page, pick.x, pick.y + 35, isTouch);
+      await page.waitForTimeout(200);
+      const st = await page.evaluate(() => window.__rocketRushTestApi.getState());
+      if (st.combo >= 2 && st.score > scoreAfterFirst + 10) comboOk = true;
+    }
+    expect(comboOk).toBeTruthy();
 
     // Rocket should sit above the finger on touch / drag
     const box = await page.getByTestId("rocket-stage").boundingBox();
@@ -328,7 +401,21 @@ test.describe("Rocket Rush — real play", () => {
     expect(stillDist).toBe(frozenDist);
     await activate(page, page.locator('[data-testid="resume-button"]'), isTouch);
 
-    // Play level 1 through real time until Moon landing (route level >= 2)
+    // Play level 1 through real time until Moon landing (route level >= 2); catch dash mid-flight
+    let sawDash = false;
+    const dashShot = page
+      .waitForFunction(() => window.__rocketRushTestApi.getPhase() === "dash", {
+        timeout: 120000,
+        polling: 35,
+      })
+      .then(async () => {
+        sawDash = true;
+        const dashRocket = await page.evaluate(() => window.__rocketRushTestApi.getRocket());
+        expect(dashRocket.y).toBeLessThan(WORLD_H * 0.55);
+        await saveStageShot(page, "rocket-mid-dash", projectName);
+      })
+      .catch(() => {});
+
     await expect
       .poll(async () => {
         await dismissBlockingOverlays(page, isTouch);
@@ -336,6 +423,15 @@ test.describe("Rocket Rush — real play", () => {
         return lv >= 2;
       }, { timeout: 120000 })
       .toBeTruthy();
+
+    await dashShot;
+    const dashCount = await page.evaluate(() => window.__rocketRushTestApi.getState().dashCount);
+    expect(sawDash || dashCount >= 1).toBeTruthy();
+    await expect
+      .poll(async () => page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel), {
+        timeout: 5000,
+      })
+      .toBe(2);
 
     const level2Speed = await page.evaluate(() => window.__rocketRushTestApi.getState().scrollSpeed);
     expect(level2Speed).toBeGreaterThan(level1Speed * 1.05);
@@ -378,7 +474,29 @@ test.describe("Rocket Rush — real play", () => {
         { timeout: 55000 }
       )
       .toBeTruthy();
-    await saveStageShot(page, "rocket-level3-obstacles", projectName);
+    await expect
+      .poll(
+        async () => {
+          await dismissBlockingOverlays(page, isTouch);
+          return page.evaluate(() => {
+            const api = window.__rocketRushTestApi;
+            const big = api.getObstacles().find((o) => o.type === "asteroidBig");
+            return big && big.w >= 90;
+          });
+        },
+        { timeout: 15000 }
+      )
+      .toBeTruthy();
+
+    const starsOnL3 = await page.evaluate(() => {
+      const api = window.__rocketRushTestApi;
+      return api.getPickups().length > 0 && api.getObstacles().some((o) => o.type === "asteroidBig");
+    });
+    if (starsOnL3 || !starsShot) {
+      await saveStageShot(page, "rocket-stars-level3", projectName);
+    } else {
+      await saveStageShot(page, "rocket-level3-obstacles", projectName);
+    }
   });
 });
 
