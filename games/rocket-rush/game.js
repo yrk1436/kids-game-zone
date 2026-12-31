@@ -29,9 +29,14 @@
     DASH_SECONDS: 1.65,
 
     STAR_RADIUS: 20,
-    STAR_POINTS: 15,
+    STAR_POINTS: 45,
     STAR_COMBO_WINDOW: 1.2,
-    STAR_SPAWN_EVERY: [0.75, 1.45],
+    STAR_SPAWN_EVERY: [2.3, 4.5],
+
+    HEART_RADIUS: 22,
+    HEART_HEAL: 40,
+    HEART_LOW_SHIELD: 0.3,
+    HEART_COOLDOWN: 20,
 
     STORAGE_SOUND: "badri.rocket-rush.sound",
     STORAGE_HOWTO: "badri.rocket-rush.howto",
@@ -39,7 +44,7 @@
   };
 
   const OBSTACLE_TYPES = {
-    junk: { id: "junk", baseDamage: 5, w: 30, h: 26, emoji: "🛰️", spin: 2.5 },
+    junk: { id: "junk", baseDamage: 5, w: 30, h: 26, spin: 0, drift: 55 },
     meteorSmall: { id: "meteorSmall", baseDamage: 10, w: 34, h: 34, emoji: "☄️", spin: 3 },
     meteorMed: { id: "meteorMed", baseDamage: 20, w: 50, h: 50, emoji: "🌑", spin: 2 },
     satellite: { id: "satellite", baseDamage: 15, w: 54, h: 28, emoji: "📡", spin: 1, drift: 90 },
@@ -50,15 +55,22 @@
 
   /** Starting planet per route index (for continue / planet picker). */
   const PLANET_STARTS = [
-    { name: "Earth", emoji: "🌍" },
-    { name: "Moon", emoji: "🌙" },
-    { name: "Mars", emoji: "🔴" },
-    { name: "Jupiter", emoji: "🪐" },
-    { name: "Saturn", emoji: "🪐" },
-    { name: "Uranus", emoji: "🔵" },
-    { name: "Neptune", emoji: "🔵" },
-    { name: "Pluto", emoji: "❄️" },
+    { name: "Earth", emoji: "🌍", icon: "earth" },
+    { name: "Moon", emoji: "🌙", icon: "moon" },
+    { name: "Mars", emoji: "🔴", icon: "mars" },
+    { name: "Jupiter", emoji: "🟠", icon: "jupiter" },
+    { name: "Saturn", emoji: "🪐", icon: "saturn" },
+    { name: "Uranus", emoji: "🩵", icon: "uranus" },
+    { name: "Neptune", emoji: "🔵", icon: "neptune" },
+    { name: "Pluto", emoji: "❄️", icon: "pluto" },
   ];
+
+  function planetBadge(iconKey) {
+    const p = PLANET_STARTS.find(function (x) {
+      return x.icon === iconKey;
+    });
+    return p ? p.emoji : "🪐";
+  }
 
   /** @type {Array<object>} */
   const ROUTES = [
@@ -95,7 +107,7 @@
       from: "Mars",
       to: "Jupiter",
       fromEmoji: "🔴",
-      toEmoji: "🪐",
+      toEmoji: "🟠",
       toPlanet: "jupiter",
       welcome: "Welcome to Jupiter!",
       distance: 6400,
@@ -123,7 +135,7 @@
       from: "Saturn",
       to: "Uranus",
       fromEmoji: "🪐",
-      toEmoji: "🔵",
+      toEmoji: "🩵",
       toPlanet: "uranus",
       welcome: "Welcome to Uranus!",
       distance: 7600,
@@ -136,7 +148,7 @@
       level: 6,
       from: "Uranus",
       to: "Neptune",
-      fromEmoji: "🔵",
+      fromEmoji: "🩵",
       toEmoji: "🔵",
       toPlanet: "neptune",
       welcome: "Welcome to Neptune!",
@@ -263,6 +275,8 @@
 
     obstacles: [],
     pickups: [],
+    heartPickup: null,
+    heartCooldown: 4,
     sparkles: [],
     bgStars: [],
     planetY: -280,
@@ -360,6 +374,8 @@
     game.dashT = 0;
     game.obstacles.length = 0;
     game.pickups.length = 0;
+    game.heartPickup = null;
+    game.heartCooldown = 4;
     game.sparkles.length = 0;
     game.planetY = -320;
     game.landingT = 0;
@@ -382,7 +398,7 @@
     game.routeIndex = clamp(index, 0, ROUTES.length - 1);
     resetLevelRun(true);
     const route = getRoute();
-    distancePlanet.textContent = route.toEmoji;
+    distancePlanet.textContent = planetBadge(route.toPlanet) || route.toEmoji;
     routeValue.textContent = String(route.level);
     hideOverlay(endOverlay);
     hideOverlay(livesResetOverlay);
@@ -598,7 +614,7 @@
     for (let i = 0; i < CONFIG.MAX_LIVES; i++) hearts.push(i < game.lives ? "❤️" : "🖤");
     livesValue.textContent = hearts.join("");
     routeValue.textContent = String(route.level);
-    distancePlanet.textContent = route.toEmoji;
+    distancePlanet.textContent = planetBadge(route.toPlanet) || route.toEmoji;
     if (starValue) starValue.textContent = String(game.starsCollected);
     if (scoreValue) scoreValue.textContent = String(game.score);
   }
@@ -624,8 +640,7 @@
     const spec = OBSTACLE_TYPES[typeId];
     if (!spec) return null;
     const margin = 30;
-    let spin = spec.spin * (Math.random() > 0.5 ? 1 : -1);
-    if (route.twist === "spinJunk" && typeId === "junk") spin *= 2.8;
+    let spin = spec.spin ? spec.spin * (Math.random() > 0.5 ? 1 : -1) : 0;
     const obs = {
       type: typeId,
       x: opts.x != null ? opts.x : randRange(margin + spec.w / 2, worldW() - margin - spec.w / 2),
@@ -735,16 +750,21 @@
 
   function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh, pad) {
     pad = pad || 0;
+    const obsPad = 6;
     return (
-      ax + aw / 2 - pad < bx + bw / 2 + pad &&
-      ax - aw / 2 + pad > bx - bw / 2 - pad &&
-      ay + ah / 2 - pad < by + bh / 2 + pad &&
-      ay - ah / 2 + pad > by - bh / 2 - pad
+      ax - aw / 2 + pad < bx + bw / 2 + obsPad &&
+      ax + aw / 2 - pad > bx - bw / 2 - obsPad &&
+      ay - ah / 2 + pad < by + bh / 2 + obsPad &&
+      ay + ah / 2 - pad > by - bh / 2 - obsPad
     );
   }
 
+  function canTakeDamage() {
+    return phase === "running" && game.invuln <= 0;
+  }
+
   function applyHit(spec) {
-    if (game.invuln > 0) return;
+    if (!canTakeDamage()) return;
     const dmg = spec.baseDamage * speedFactor();
     lastHitType = spec.id;
     game.shield -= dmg;
@@ -797,7 +817,7 @@
     game.dashDuration = CONFIG.DASH_SECONDS * (E2E_MODE ? 1.35 : 1);
     game.dashT = game.dashDuration;
     if (E2E_MODE) stage.dataset.rocketDash = "1";
-    game.invuln = CONFIG.DASH_SECONDS + CONFIG.LANDING_SECONDS + 2;
+    game.invuln = 0;
     game.pointerDown = false;
     game.hitFlash = 0;
     game.shake = 0;
@@ -843,6 +863,8 @@
     resetRocketToPlayPosition();
     resetTwistState();
     primeRouteTwist(next);
+    game.invuln = 0;
+    game.hitFlash = 0;
     game.lastLevelLandAt = performance.now();
     phase = "running";
     lastTime = 0;
@@ -973,6 +995,36 @@
         continue;
       }
       if (p.y > CONFIG.WORLD_H + 60) game.pickups.splice(i, 1);
+    }
+
+    if (game.heartCooldown > 0) game.heartCooldown -= dt;
+    const shieldLow = game.shield / CONFIG.MAX_SHIELD < CONFIG.HEART_LOW_SHIELD;
+    if (shieldLow && !game.heartPickup && game.heartCooldown <= 0) {
+      const hr = CONFIG.HEART_RADIUS;
+      game.heartPickup = {
+        x: randRange(hr + 30, worldW() - hr - 30),
+        y: -hr - 40,
+        vy: randRange(90, 140) + game.scrollSpeed * 0.15,
+        pulse: 0,
+      };
+    }
+    if (game.heartPickup) {
+      const h = game.heartPickup;
+      h.y += (h.vy + game.scrollSpeed * 0.15) * dt;
+      h.pulse += dt * 4;
+      const dx = h.x - game.rocket.x;
+      const dy = h.y - game.rocket.y;
+      const collectR = CONFIG.HEART_RADIUS + CONFIG.ROCKET_W * 0.32;
+      if (dx * dx + dy * dy < collectR * collectR) {
+        game.shield = clamp(game.shield + CONFIG.HEART_HEAL, 0, CONFIG.MAX_SHIELD);
+        game.heartPickup = null;
+        game.heartCooldown = CONFIG.HEART_COOLDOWN;
+        playHeartHeal();
+        updateHud();
+      } else if (h.y > CONFIG.WORLD_H + 80) {
+        game.heartPickup = null;
+        game.heartCooldown = CONFIG.HEART_COOLDOWN * 0.5;
+      }
     }
 
     for (let i = game.sparkles.length - 1; i >= 0; i--) {
@@ -1106,6 +1158,98 @@
     ctx.restore();
   }
 
+  function drawObstacleShape(type, w, h) {
+    const spec = OBSTACLE_TYPES[type];
+    if (!spec) return;
+    if (type === "junk") {
+      ctx.fillStyle = "#c8d4e8";
+      ctx.strokeStyle = "#5a6d8a";
+      ctx.lineWidth = 2;
+      ctx.fillRect(-w * 0.45, -h * 0.4, w * 0.9, h * 0.8);
+      ctx.strokeRect(-w * 0.45, -h * 0.4, w * 0.9, h * 0.8);
+      ctx.fillStyle = "#ff6b4a";
+      ctx.fillRect(-w * 0.12, -h * 0.15, w * 0.24, h * 0.3);
+    } else if (type === "satellite") {
+      ctx.fillStyle = "#dfe8f5";
+      ctx.fillRect(-w * 0.42, -h * 0.22, w * 0.84, h * 0.44);
+      ctx.fillStyle = "#4fd1ff";
+      ctx.fillRect(-w * 0.08, -h * 0.35, w * 0.16, h * 0.7);
+      ctx.strokeStyle = "#7a8faa";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-w * 0.42, -h * 0.22, w * 0.84, h * 0.44);
+    } else if (type === "ringIce") {
+      ctx.fillStyle = "#e8f8ff";
+      ctx.strokeStyle = "#7ec8e8";
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(-w * 0.48, -h * 0.42, w * 0.96, h * 0.84);
+      ctx.strokeRect(-w * 0.48, -h * 0.42, w * 0.96, h * 0.84);
+      ctx.fillStyle = "rgba(255,255,255,0.55)";
+      ctx.fillRect(-w * 0.3, -h * 0.12, w * 0.18, h * 0.24);
+    } else if (type === "meteorStreak" || type === "meteorSmall") {
+      ctx.fillStyle = "#ffb347";
+      ctx.strokeStyle = "#8a4a18";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, w * 0.42, h * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255, 220, 150, 0.9)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -h * 0.5);
+      ctx.lineTo(0, h * 0.45);
+      ctx.stroke();
+    } else if (type === "meteorMed" || type === "asteroidBig") {
+      ctx.fillStyle = type === "asteroidBig" ? "#a89888" : "#b8a090";
+      ctx.strokeStyle = "#5c4a3a";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      const r = Math.max(w, h) * 0.46;
+      for (let i = 0; i < 7; i++) {
+        const a = (Math.PI * 2 * i) / 7;
+        const rr = r * (0.82 + (i % 3) * 0.08);
+        const px = Math.cos(a) * rr;
+        const py = Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.25)";
+      ctx.beginPath();
+      ctx.arc(-r * 0.2, -r * 0.15, r * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = "#ddd";
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+    }
+  }
+
+  function drawHeartPickup(x, y, pulse) {
+    const s = 1 + Math.sin(pulse) * 0.06;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, CONFIG.HEART_RADIUS * 1.8);
+    g.addColorStop(0, "rgba(255, 120, 150, 0.5)");
+    g.addColorStop(1, "rgba(255, 80, 120, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, CONFIG.HEART_RADIUS * 1.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ff4d7a";
+    ctx.strokeStyle = "#fff0f4";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, CONFIG.HEART_RADIUS * 0.55);
+    ctx.bezierCurveTo(-CONFIG.HEART_RADIUS, -CONFIG.HEART_RADIUS * 0.15, -CONFIG.HEART_RADIUS * 0.55, -CONFIG.HEART_RADIUS * 0.85, 0, -CONFIG.HEART_RADIUS * 0.35);
+    ctx.bezierCurveTo(CONFIG.HEART_RADIUS * 0.55, -CONFIG.HEART_RADIUS * 0.85, CONFIG.HEART_RADIUS, -CONFIG.HEART_RADIUS * 0.15, 0, CONFIG.HEART_RADIUS * 0.55);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawPickupStar(x, y, pulse) {
     const r = CONFIG.STAR_RADIUS * (1 + Math.sin(pulse) * 0.08);
     ctx.save();
@@ -1206,22 +1350,26 @@
       ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
       ctx.fill();
     } else if (kind === "uranus") {
-      ctx.fillStyle = "#7fd4e8";
+      ctx.fillStyle = "#b8f0f8";
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.8, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "rgba(200,240,255,0.85)";
-      ctx.lineWidth = 7;
+      ctx.strokeStyle = "#e8ffff";
+      ctx.lineWidth = 8;
       ctx.beginPath();
-      ctx.ellipse(0, -r * 0.1, r * 1.1, r * 0.22, -0.5, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, r * 1.2, r * 0.28, -0.65, 0, Math.PI * 2);
       ctx.stroke();
     } else if (kind === "neptune") {
-      const g = ctx.createRadialGradient(0, -r * 0.4, r * 0.1, 0, 0, r);
-      g.addColorStop(0, "#6ec6ff");
-      g.addColorStop(1, "#1a4fa8");
+      const g = ctx.createRadialGradient(0, -r * 0.35, r * 0.15, 0, 0, r);
+      g.addColorStop(0, "#3d8cff");
+      g.addColorStop(1, "#0a2060");
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1a52b0";
+      ctx.beginPath();
+      ctx.ellipse(r * 0.15, r * 0.2, r * 0.22, r * 0.14, 0, 0, Math.PI * 2);
       ctx.fill();
     } else if (kind === "pluto") {
       const g = ctx.createRadialGradient(-r * 0.2, -r * 0.25, r * 0.1, 0, 0, r * 0.65);
@@ -1283,36 +1431,17 @@
       ctx.fillRect(sp.x - 2, sp.y - 2, 4, 4);
     }
 
+    if (game.heartPickup) {
+      drawHeartPickup(game.heartPickup.x, game.heartPickup.y, game.heartPickup.pulse);
+    }
+
     for (let i = 0; i < game.obstacles.length; i++) {
       const o = game.obstacles[i];
-      const spec = OBSTACLE_TYPES[o.type];
       const oy = o.y;
-      const size = Math.max(o.w, o.h);
       ctx.save();
       ctx.translate(o.x, oy);
-      ctx.rotate(o.angle);
-      const halo = ctx.createRadialGradient(0, 0, size * 0.08, 0, 0, size * 0.72);
-      halo.addColorStop(0, "rgba(255, 255, 255, 0.42)");
-      halo.addColorStop(0.55, "rgba(220, 230, 255, 0.18)");
-      halo.addColorStop(1, "rgba(120, 140, 180, 0)");
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(0, 0, size * 0.7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.shadowColor = "rgba(255, 248, 220, 0.95)";
-      ctx.shadowBlur = Math.max(10, size * 0.16);
-      if (o.streak || spec.streak) {
-        ctx.strokeStyle = "rgba(255, 200, 120, 0.65)";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(0, -spec.h * 0.55);
-        ctx.lineTo(0, spec.h * 0.5);
-        ctx.stroke();
-      }
-      ctx.font = size + 'px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(spec.emoji, 0, 0);
+      if (o.spin) ctx.rotate(o.angle);
+      drawObstacleShape(o.type, o.w, o.h);
       ctx.restore();
     }
 
@@ -1511,6 +1640,11 @@
     tone(base * 1.35, 0.08, "sine", 0.04);
   }
 
+  function playHeartHeal() {
+    tone(320, 0.14, "sine", 0.07);
+    tone(480, 0.18, "triangle", 0.05);
+  }
+
   const soundButton = document.getElementById("soundButton");
   soundOn = loadSoundPref();
   function renderSoundButton() {
@@ -1629,6 +1763,25 @@
       return PLANET_STARTS.map(function (p) {
         return p.name;
       });
+    },
+    getHeart: function () {
+      return game.heartPickup ? { x: game.heartPickup.x, y: game.heartPickup.y } : null;
+    },
+    launchRoute: function (index) {
+      if (!E2E_MODE) return false;
+      launchFromRoute(clamp(index, 0, ROUTES.length - 1));
+      return true;
+    },
+    setShieldForTest: function (value) {
+      if (!E2E_MODE) return;
+      game.shield = clamp(value, 0, CONFIG.MAX_SHIELD);
+      game.invuln = 0;
+      game.hitFlash = 0;
+      game.heartCooldown = 0;
+      updateHud();
+    },
+    canTakeDamage: function () {
+      return canTakeDamage();
     },
   };
 

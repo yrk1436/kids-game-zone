@@ -59,9 +59,7 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
     const levelShots = { 4: false, 5: false, 6: false, 7: false };
     let sawWarn = false;
     let sawRingIce = false;
-    let sawSpinJunk = false;
-    let sawSpinHit = false;
-    let spinShieldBase = 100;
+    let sawJunkField = false;
     let lastRouteLevel = 1;
     let landedAfterLevel1 = false;
 
@@ -114,57 +112,10 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
           levelShots[5] = true;
         }
       }
-      if (snap.routeLevel === 6) {
-        const fastJunk = await page.evaluate(() =>
-          window.__rocketRushTestApi.getObstacles().some((o) => o.type === "junk" && Math.abs(o.spin) > 6)
-        );
-        if (fastJunk) sawSpinJunk = true;
-      }
-      if (snap.routeLevel === 6 && lastRouteLevel === 6 && spinShieldBase >= 90) {
-        spinShieldBase = snap.shield;
-      }
-      if (snap.routeLevel === 6 && !sawSpinHit) {
-        if (snap.types.includes("junk")) {
-          const junk = await page.evaluate(() => {
-            const obs = window.__rocketRushTestApi.getObstacles().filter((o) => o.type === "junk");
-            if (!obs.length) return null;
-            return obs.reduce((a, b) => (a.y > b.y ? a : b));
-          });
-          if (junk && junk.y > 200 && junk.y < 900) {
-            const client = await page.evaluate(
-              ({ ox, oy }) => window.__rocketRushTestApi.worldToClient(ox, oy + 60),
-              { ox: junk.x, oy: junk.y }
-            );
-            if (isTouch) {
-              await page.evaluate(
-                async ({ tx, ty }) => {
-                  const stage = document.getElementById("stage");
-                  const mk = (t, b) =>
-                    new PointerEvent(t, {
-                      clientX: tx,
-                      clientY: ty,
-                      pointerId: 1,
-                      pointerType: "touch",
-                      bubbles: true,
-                      buttons: b,
-                    });
-                  stage.dispatchEvent(mk("pointerdown", 1));
-                  await new Promise((r) => setTimeout(r, 220));
-                  stage.dispatchEvent(mk("pointermove", 1));
-                },
-                { tx: client.x, ty: client.y }
-              );
-            } else {
-              await page.mouse.move(client.x, client.y);
-              await page.mouse.down();
-              await page.waitForTimeout(250);
-              await page.mouse.up();
-            }
-          }
-        }
-        if (snap.shield < spinShieldBase - 2) sawSpinHit = true;
-        if ((sawSpinHit || sawSpinJunk) && !levelShots[6]) {
-          await saveStageShot(page, "rocket-level6-spin-junk", projectName);
+      if (snap.routeLevel === 6 && snap.phase === "running") {
+        if (snap.types.includes("junk")) sawJunkField = true;
+        if ((sawJunkField || snap.twist.spinJunk) && !levelShots[6]) {
+          await saveStageShot(page, "rocket-level6-junk-field", projectName);
           levelShots[6] = true;
         }
       }
@@ -180,7 +131,6 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
     await expect(page.locator("#endTitle")).toContainText(/Boss coming soon/i);
     expect(sawWarn).toBeTruthy();
     expect(sawRingIce).toBeTruthy();
-    expect(sawSpinJunk || sawSpinHit).toBeTruthy();
     for (const lv of [4, 5, 6, 7]) expect(levelShots[lv]).toBeTruthy();
 
     const prog = await page.evaluate(() => window.__rocketRushTestApi.getProgress());
