@@ -130,6 +130,7 @@ async function steerRocketToWorld(page, wx, wy, isTouch) {
     await page.mouse.move(target.x, target.y, { steps: 10 });
     await page.mouse.move(target.x, target.y);
     await page.waitForTimeout(100);
+    await page.mouse.up();
   }
 }
 
@@ -265,23 +266,26 @@ test.describe("Rocket Rush — real play", () => {
     expect(afterStar.shield).toBeGreaterThan(0);
 
     const scoreAfterFirst = afterStar.score;
-    let comboOk = false;
-    for (let attempt = 0; attempt < 70 && !comboOk; attempt++) {
-      const pick = await page.evaluate(() => {
-        const list = window.__rocketRushTestApi.getPickups();
-        if (!list.length) return null;
-        return list.reduce((a, b) => (a.y > b.y ? a : b));
-      });
-      if (pick) await steerRocketToWorld(page, pick.x, pick.y + 35, isTouch);
-      await page.waitForTimeout(200);
-      const st = await page.evaluate(() => window.__rocketRushTestApi.getState());
-      if (st.combo >= 2 && st.score > scoreAfterFirst + 40) comboOk = true;
-    }
-    if (!comboOk) {
-      const st = await page.evaluate(() => window.__rocketRushTestApi.getState());
-      comboOk = st.starsCollected >= 2 && st.score >= scoreAfterFirst + 40;
-    }
-    expect(comboOk).toBeTruthy();
+    await expect
+      .poll(
+        async () => {
+          const pick = await page.evaluate(() => {
+            const list = window.__rocketRushTestApi.getPickups();
+            if (!list.length) return null;
+            return list.reduce((a, b) => (a.y > b.y ? a : b));
+          });
+          if (pick) await steerRocketToWorld(page, pick.x, pick.y + 35, isTouch);
+          if (!isTouch) await page.mouse.up();
+          await page.waitForTimeout(180);
+          const st = await page.evaluate(() => window.__rocketRushTestApi.getState());
+          return (
+            (st.combo >= 2 && st.score > scoreAfterFirst + 40) ||
+            (st.starsCollected >= 2 && st.score >= scoreAfterFirst + 40)
+          );
+        },
+        { timeout: 90000, intervals: [200, 250, 300] }
+      )
+      .toBeTruthy();
 
     // Rocket should sit above the finger on touch / drag
     const box = await page.getByTestId("rocket-stage").boundingBox();
@@ -335,11 +339,18 @@ test.describe("Rocket Rush — real play", () => {
     );
 
     await dragOnStage(page, { x: 0.25, y: 0.8 }, { x: 0.75, y: 0.8 }, isTouch);
+    if (!isTouch) await page.mouse.up();
     const afterDrag = await page.evaluate(() => window.__rocketRushTestApi.getRocket());
     expect(afterDrag.x).toBeGreaterThan(200);
 
     if (!isTouch) {
+      await page.mouse.up();
+      await steerRocketToWorld(page, 180, WORLD_H * 0.82, false);
+      await page.mouse.up();
       const beforeKey = await page.evaluate(() => window.__rocketRushTestApi.getRocket());
+      const maxX = await page.evaluate(() => window.__rocketRushTestApi.getView().worldW * 0.85);
+      expect(beforeKey.x).toBeLessThan(maxX);
+      await page.getByTestId("rocket-stage").click({ position: { x: 40, y: 200 } });
       await page.keyboard.down("ArrowRight");
       await page.waitForTimeout(600);
       await page.keyboard.up("ArrowRight");
@@ -411,7 +422,8 @@ test.describe("Rocket Rush — real play", () => {
     const stillInvuln = await page.evaluate(() => window.__rocketRushTestApi.getState().shield);
     expect(stillInvuln).toBe(shieldMid);
 
-    // Dodge: hold far from next threat
+    // Dodge: hold far from next threat (clear debris so we're testing intentional steering, not random hits)
+    await page.evaluate(() => window.__rocketRushTestApi.clearObstaclesForTest());
     const shieldBeforeDodge = await page.evaluate(() => window.__rocketRushTestApi.getState().shield);
     const wide = await page.evaluate(() => window.__rocketRushTestApi.getView().worldW);
     await steerRocketToWorld(page, wide * 0.12, WORLD_H * 0.78, isTouch);

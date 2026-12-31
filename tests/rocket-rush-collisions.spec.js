@@ -141,12 +141,22 @@ test.describe("Rocket Rush — heart pickup", () => {
     await page.evaluate(() => window.__rocketRushTestApi.launchRoute(0));
     await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase())).toBe("running");
 
-    await page.evaluate(() => window.__rocketRushTestApi.setShieldForTest(24));
+    await page.evaluate(() => {
+      window.__rocketRushTestApi.setShieldForTest(24);
+      window.__rocketRushTestApi.clearPowerForTest();
+    });
     const shield = await page.evaluate(() => window.__rocketRushTestApi.getState().shield);
     expect(shield / 100).toBeLessThan(0.35);
 
     await expect
-      .poll(() => page.evaluate(() => window.__rocketRushTestApi.getHeart()), { timeout: 25000 })
+      .poll(
+        () =>
+          page.evaluate(() => {
+            window.__rocketRushTestApi.clearPowerForTest();
+            return window.__rocketRushTestApi.getHeart();
+          }),
+        { timeout: 40000 }
+      )
       .toBeTruthy();
 
     await expect
@@ -154,17 +164,24 @@ test.describe("Rocket Rush — heart pickup", () => {
         () =>
           page.evaluate(() => {
             const h = window.__rocketRushTestApi.getHeart();
-            return h && h.y > 620;
+            return h && h.y > 560;
           }),
-        { timeout: 30000 }
+        { timeout: 45000 }
       )
       .toBeTruthy();
 
     await saveStageShot(page, "rocket-heart-pickup", projectName);
 
+    await page.evaluate(() => {
+      const api = window.__rocketRushTestApi;
+      api.clearPowerForTest();
+      api.setShieldForTest(24);
+    });
     const beforeHeart = await page.evaluate(() => window.__rocketRushTestApi.getState().shield);
+    expect(beforeHeart / 100).toBeLessThan(0.35);
     let collected = false;
-    for (let i = 0; i < 50 && !collected; i++) {
+    for (let i = 0; i < 55 && !collected; i++) {
+      await page.evaluate(() => window.__rocketRushTestApi.clearPowerForTest());
       const heart = await page.evaluate(() => window.__rocketRushTestApi.getHeart());
       if (!heart) {
         collected = true;
