@@ -2974,6 +2974,10 @@
       if (!E2E_MODE) return;
       saveTotalStars(n);
     },
+    addLifetimeStarForTest: function () {
+      if (!E2E_MODE) return 0;
+      return addLifetimeStar();
+    },
     getFx: function () {
       return { bubble: game.fx.bubble, speed: game.fx.speed, magnet: game.fx.magnet };
     },

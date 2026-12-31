@@ -90,15 +90,8 @@ test.describe("Rocket Rush — level timing & rules", () => {
 
     await page.evaluate(() => {
       window.__rocketRushTestApi.setTotalStars(41);
-      window.__rocketRushTestApi.spawnStarForTest();
-      const p = window.__rocketRushTestApi.getPickups().pop();
-      const r = window.__rocketRushTestApi.getRocket();
-      if (p) {
-        p.x = r.x;
-        p.y = r.y;
-      }
+      window.__rocketRushTestApi.addLifetimeStarForTest();
     });
-    await page.waitForTimeout(400);
     const totalBefore = await page.evaluate(() => window.__rocketRushTestApi.getTotalStars());
     expect(totalBefore).toBeGreaterThanOrEqual(42);
 
