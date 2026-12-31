@@ -64,19 +64,22 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
     let landedAfterLevel1 = false;
 
     await gotoRocket(page, 4);
-    await expect(page.locator('[data-testid="continue-button"]')).toBeHidden();
+    await expect(page.locator('[data-testid="continue-button"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="planet-picker-button"]')).toHaveCount(0);
     await startFromOverlay(page, isTouch);
 
     await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getRouteCount())).toBe(7);
 
-    const deadline = Date.now() + 540000;
+    const deadline = Date.now() + 900000;
     while (Date.now() < deadline) {
       const snap = await page.evaluate(() => {
         const api = window.__rocketRushTestApi;
         const endVisible = !document.getElementById("endOverlay").classList.contains("is-hidden");
+        const bossPhase = api.getPhase() === "boss";
         return {
           routeLevel: api.getState().routeLevel,
           phase: api.getPhase(),
+          bossPhase,
           twist: api.getTwistState(),
           types: api.getObstacles().map((o) => o.type),
           shield: api.getState().shield,
@@ -85,7 +88,7 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
         };
       });
 
-      if (snap.endVisible) break;
+      if (snap.bossPhase || snap.endVisible) break;
 
       if (snap.routeLevel > lastRouteLevel) {
         await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.isRocketAtPlayPosition()), {
@@ -127,38 +130,16 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
       await page.waitForTimeout(350);
     }
 
-    await expect(page.getByTestId("end-overlay")).toBeVisible({ timeout: 5000 });
-    await expect(page.locator("#endTitle")).toContainText(/Boss coming soon/i);
+    await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase()), { timeout: 8000 }).toBe("boss");
+    await saveStageShot(page, "rocket-galaxy-gate-boss", projectName);
     expect(sawWarn).toBeTruthy();
     expect(sawRingIce).toBeTruthy();
     for (const lv of [4, 5, 6, 7]) expect(levelShots[lv]).toBeTruthy();
 
-    const prog = await page.evaluate(() => window.__rocketRushTestApi.getProgress());
-    expect(prog.destinationsUnlocked).toBeGreaterThanOrEqual(7);
-
     await page.reload();
-    await expect(page.locator('[data-testid="continue-button"]')).toBeVisible();
-    await activate(page, page.locator('[data-testid="planet-picker-button"]'), isTouch);
-    await expect(page.getByTestId("planet-picker-overlay")).toBeVisible();
-    await saveStageShot(page, "rocket-planet-picker", projectName);
-    await activate(page, page.locator('[data-testid="close-planet-picker"]'), isTouch);
-
-    await page.evaluate(() => {
-      try {
-        window.localStorage.setItem(
-          "badri.rocket-rush.progress",
-          JSON.stringify({ destinationsUnlocked: 2, continueRoute: 2 })
-        );
-      } catch (e) {}
-    });
-    await page.reload();
-    await expect(page.locator('[data-testid="continue-button"]')).toContainText(/Mars/i);
-    await activate(page, page.locator('[data-testid="continue-button"]'), isTouch);
-    await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel)).toBe(3);
-
-    await page.reload();
-    await activate(page, page.locator('[data-testid="planet-picker-button"]'), isTouch);
-    await activate(page, page.locator('[data-testid="planet-pick-0"]'), isTouch);
-    await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel)).toBe(1);
+    await expect(page.locator('[data-testid="continue-button"]')).toHaveCount(0);
+    await expect(page.getByTestId("start-button")).toContainText(/Earth/i);
+    const legacy = await page.evaluate(() => window.localStorage.getItem("badri.rocket-rush.progress"));
+    expect(legacy).toBeNull();
   });
 });

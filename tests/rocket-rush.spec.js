@@ -34,8 +34,8 @@ async function activate(page, locator, isTouch) {
 }
 
 async function dismissBlockingOverlays(page, isTouch) {
-  if (await page.getByTestId("lives-reset-overlay").isVisible()) {
-    await activate(page, page.locator('[data-testid="retry-planet-button"]'), isTouch);
+  if (await page.getByTestId("game-over-overlay").isVisible()) {
+    await activate(page, page.locator('[data-testid="game-over-play-again"]'), isTouch);
   }
   if (await page.getByTestId("pause-overlay").isVisible()) {
     await activate(page, page.locator('[data-testid="resume-button"]'), isTouch);
@@ -448,7 +448,7 @@ test.describe("Rocket Rush — real play", () => {
         await dismissBlockingOverlays(page, isTouch);
         const lv = await page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel);
         return lv >= 2;
-      }, { timeout: 120000 })
+      }, { timeout: 180000 })
       .toBeTruthy();
 
     await dashShot;

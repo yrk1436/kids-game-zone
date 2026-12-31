@@ -49,12 +49,49 @@
     MAGNET_PULL: 520,
     REPAIR_SHIELD: 40,
 
+    /** Seconds to complete each level at base scroll speed (no power-ups). Tune distances from these. */
+    LEVEL_TARGET_SECONDS: [90, 105, 120, 135, 150, 165, 180],
+    /** Matches in-flight speed ramp: scroll = routeSpeed * (1 + ramp * distance/goal) blended with base. */
+    LEVEL_DISTANCE_RAMP: 0.35,
+
     STORAGE_SOUND: "badri.rocket-rush.sound",
     STORAGE_HOWTO: "badri.rocket-rush.howto",
-    STORAGE_PROGRESS: "badri.rocket-rush.progress",
     STORAGE_TOTAL_STARS: "badri.game-zone.totalStars",
     STORAGE_HANGAR: "badri.rocket-rush.hangar",
+    STORAGE_PROGRESS_LEGACY: "badri.rocket-rush.progress",
+    STORAGE_BOSS_BEAT: "badri.rocket-rush.bossBeat",
+
+    /** Asteroid King — target ~2–3 min at BOSS_PLAYER_BULLET_DAMAGE / BOSS_PLAYER_FIRE_EVERY. */
+    BOSS_MAX_HEALTH: 1500,
+    BOSS_PLAYER_BULLET_DAMAGE: 2,
+    BOSS_PLAYER_FIRE_EVERY: 0.2,
+    BOSS_DRIFT_SPEED: 40,
+    BOSS_BODY_Y: 195,
+    BOSS_WARN_TIME: 0.58,
+    BOSS_COOLDOWN_STAGE1: 2.35,
+    BOSS_COOLDOWN_STAGE2: 1.7,
+    BOSS_COOLDOWN_STAGE3: 1.25,
+    BOSS_BURST_GAP: 0.34,
+    BOSS_BIG_SPLIT_Y: 430,
+    BOSS_SHOT_SMALL_DAMAGE: 14,
+    BOSS_SHOT_BIG_DAMAGE: 22,
+    BOSS_POWER_SPAWN_EVERY: [16, 30],
+    BOSS_STAR_SPAWN_EVERY: [3.2, 5.8],
+    BOSS_EXPLODE_SECONDS: 1.45,
   };
+
+  function levelRampTimeIntegral() {
+    const k = CONFIG.LEVEL_DISTANCE_RAMP;
+    return Math.log(1 + k) / k;
+  }
+
+  function distanceForTargetSeconds(seconds, scrollSpeed) {
+    return Math.round((seconds * scrollSpeed) / levelRampTimeIntegral());
+  }
+
+  function estimateLevelSeconds(distance, scrollSpeed) {
+    return (distance / scrollSpeed) * levelRampTimeIntegral();
+  }
 
   /** Lifetime collectible stars on this device (all Game Zone games). */
   const ROCKET_UNLOCKS = [
@@ -142,7 +179,7 @@
       toEmoji: "🌙",
       toPlanet: "moon",
       welcome: "Welcome to the Moon!",
-      distance: 5200,
+      distance: 0,
       scrollSpeed: 195,
       spawnEvery: [0.62, 1.12],
       pool: ["junk", "junk", "meteorSmall", "meteorSmall"],
@@ -156,7 +193,7 @@
       toEmoji: "🔴",
       toPlanet: "mars",
       welcome: "Welcome to Mars!",
-      distance: 5800,
+      distance: 0,
       scrollSpeed: 230,
       spawnEvery: [0.45, 0.9],
       pool: ["junk", "meteorSmall", "meteorSmall", "meteorMed", "satellite"],
@@ -170,7 +207,7 @@
       toEmoji: "🟠",
       toPlanet: "jupiter",
       welcome: "Welcome to Jupiter!",
-      distance: 6400,
+      distance: 0,
       scrollSpeed: 265,
       spawnEvery: [0.38, 0.78],
       pool: ["meteorMed", "meteorMed", "satellite", "asteroidBig", "asteroidBig"],
@@ -184,7 +221,7 @@
       toEmoji: "🪐",
       toPlanet: "saturn",
       welcome: "Welcome to Saturn!",
-      distance: 7000,
+      distance: 0,
       scrollSpeed: 295,
       spawnEvery: [0.36, 0.7],
       pool: ["meteorSmall", "meteorMed", "satellite"],
@@ -198,7 +235,7 @@
       toEmoji: "🩵",
       toPlanet: "uranus",
       welcome: "Welcome to Uranus!",
-      distance: 7600,
+      distance: 0,
       scrollSpeed: 318,
       spawnEvery: [0.3, 0.62],
       pool: ["ringIce", "satellite", "satellite"],
@@ -212,7 +249,7 @@
       toEmoji: "🔵",
       toPlanet: "neptune",
       welcome: "Welcome to Neptune!",
-      distance: 8200,
+      distance: 0,
       scrollSpeed: 342,
       spawnEvery: [0.27, 0.55],
       pool: ["junk", "junk", "meteorMed", "satellite", "meteorSmall"],
@@ -226,13 +263,18 @@
       toEmoji: "❄️",
       toPlanet: "pluto",
       welcome: "Welcome to Pluto!",
-      distance: 8800,
+      distance: 0,
       scrollSpeed: 372,
       spawnEvery: [0.24, 0.48],
       pool: ["meteorMed", "asteroidBig", "satellite", "junk", "meteorSmall"],
       twist: "finalRun",
     },
   ];
+
+  for (let ri = 0; ri < ROUTES.length; ri++) {
+    const sec = CONFIG.LEVEL_TARGET_SECONDS[ri];
+    if (sec) ROUTES[ri].distance = distanceForTargetSeconds(sec, ROUTES[ri].scrollSpeed);
+  }
 
   const E2E_MODE = /(?:\?|&)e2e=1(?:&|$)/.test(location.search);
   const E2E_ACCEL = (function () {
@@ -276,16 +318,12 @@
   const startOverlay = document.getElementById("startOverlay");
   const pauseOverlay = document.getElementById("pauseOverlay");
   const helpOverlay = document.getElementById("helpOverlay");
-  const livesResetOverlay = document.getElementById("livesResetOverlay");
+  const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const gameOverStars = document.getElementById("gameOverStars");
   const endOverlay = document.getElementById("endOverlay");
   const startHowto = document.getElementById("startHowto");
   const startBrief = document.getElementById("startBrief");
   const startHelpButton = document.getElementById("startHelpButton");
-  const continueButton = document.getElementById("continueButton");
-  const planetPickerButton = document.getElementById("planetPickerButton");
-  const planetPicker = document.getElementById("planetPicker");
-  const planetPickerList = document.getElementById("planetPickerList");
-  const closePlanetPicker = document.getElementById("closePlanetPicker");
   const hangarButton = document.getElementById("hangarButton");
   const hangarOverlay = document.getElementById("hangarOverlay");
   const hangarList = document.getElementById("hangarList");
@@ -293,7 +331,7 @@
   const closeHangar = document.getElementById("closeHangar");
   const powerFxHud = document.getElementById("powerFxHud");
 
-  /** @type {"ready"|"running"|"paused"|"help"|"dash"|"landing"|"livesReset"|"complete"} */
+  /** @type {"ready"|"running"|"paused"|"help"|"dash"|"landing"|"boss"|"gameOver"|"complete"|"victory"} */
   let phase = "ready";
   let helpReturnPhase = "ready";
   let pauseReason = "";
@@ -358,6 +396,11 @@
     pointerDown: false,
     pointerId: -1,
     keys: { left: false, right: false },
+
+    bossActive: false,
+    boss: null,
+    playerBullets: [],
+    bossShots: [],
   };
 
   function getRoute() {
@@ -365,7 +408,7 @@
   }
 
   function isGameplayActive() {
-    return phase === "running" || phase === "landing" || phase === "dash";
+    return phase === "running" || phase === "landing" || phase === "dash" || phase === "boss";
   }
 
   function worldW() {
@@ -403,9 +446,8 @@
       !startOverlay.classList.contains("is-hidden") ||
       !pauseOverlay.classList.contains("is-hidden") ||
       !helpOverlay.classList.contains("is-hidden") ||
-      !livesResetOverlay.classList.contains("is-hidden") ||
       !endOverlay.classList.contains("is-hidden") ||
-      (planetPicker && !planetPicker.classList.contains("is-hidden")) ||
+      (gameOverOverlay && !gameOverOverlay.classList.contains("is-hidden")) ||
       (hangarOverlay && !hangarOverlay.classList.contains("is-hidden"))
     );
   }
@@ -455,6 +497,10 @@
     game.fx.speed = 0;
     game.fx.magnet = 0;
     game.sparkles.length = 0;
+    game.bossActive = false;
+    game.boss = null;
+    game.playerBullets.length = 0;
+    game.bossShots.length = 0;
     updateFxHud();
     game.planetY = -320;
     game.landingT = 0;
@@ -482,7 +528,6 @@
     distancePlanet.textContent = planetBadge(route.toPlanet) || route.toEmoji;
     routeValue.textContent = String(route.level);
     hideOverlay(endOverlay);
-    hideOverlay(livesResetOverlay);
     showLevelMessage(route.fromEmoji + " → " + route.toEmoji + " — Go!", true);
     primeRouteTwist(getRoute());
   }
@@ -502,17 +547,8 @@
     launchFromRoute(0);
   }
 
-  function continueRun() {
-    const prog = loadProgress();
-    const idx =
-      prog.destinationsUnlocked >= ROUTES.length
-        ? ROUTES.length - 1
-        : clamp(prog.continueRoute, 1, ROUTES.length - 1);
-    launchFromRoute(idx);
-  }
-
   function pauseRun(reason) {
-    if (phase !== "running" && phase !== "landing" && phase !== "dash") return;
+    if (phase !== "running" && phase !== "landing" && phase !== "dash" && phase !== "boss") return;
     helpReturnPhase = phase;
     phase = "paused";
     pauseReason = reason || "manual";
@@ -524,13 +560,14 @@
     if (phase !== "paused") return;
     hideOverlay(pauseOverlay);
     if (helpReturnPhase === "landing" || helpReturnPhase === "dash") phase = helpReturnPhase;
+    else if (helpReturnPhase === "boss") phase = "boss";
     else phase = "running";
     pauseReason = "";
     lastTime = 0;
   }
 
   function showHelp(fromStart) {
-    if (phase === "running" || phase === "landing" || phase === "dash") {
+    if (phase === "running" || phase === "landing" || phase === "dash" || phase === "boss") {
       helpReturnPhase = phase;
       pauseRun("help");
       hideOverlay(pauseOverlay);
@@ -547,7 +584,12 @@
 
   function hideHelp() {
     hideOverlay(helpOverlay);
-    if (helpReturnPhase === "running" || helpReturnPhase === "landing" || helpReturnPhase === "dash") {
+    if (
+      helpReturnPhase === "running" ||
+      helpReturnPhase === "landing" ||
+      helpReturnPhase === "dash" ||
+      helpReturnPhase === "boss"
+    ) {
       phase = helpReturnPhase;
       lastTime = 0;
     } else if (helpReturnPhase === "paused") {
@@ -575,36 +617,24 @@
     startHelpButton.classList.add("is-hidden");
   }
 
-  function loadProgress() {
+  function purgeLegacyPlanetProgress() {
     try {
-      const raw = window.localStorage.getItem(CONFIG.STORAGE_PROGRESS);
-      if (!raw) return { destinationsUnlocked: 0, continueRoute: 0 };
-      const data = JSON.parse(raw);
-      const dest = clamp(Number(data.destinationsUnlocked) || 0, 0, ROUTES.length);
-      const cont = clamp(Number(data.continueRoute) || dest, 0, ROUTES.length - 1);
-      return { destinationsUnlocked: dest, continueRoute: cont };
-    } catch (e) {
-      return { destinationsUnlocked: 0, continueRoute: 0 };
-    }
-  }
-
-  function saveProgress(destinationsUnlocked, continueRoute) {
-    try {
-      window.localStorage.setItem(
-        CONFIG.STORAGE_PROGRESS,
-        JSON.stringify({
-          destinationsUnlocked: destinationsUnlocked,
-          continueRoute: continueRoute,
-        })
-      );
+      window.localStorage.removeItem(CONFIG.STORAGE_PROGRESS_LEGACY);
     } catch (e) {}
   }
 
-  function recordRouteComplete(routeIndex) {
-    const cur = loadProgress();
-    const dest = Math.max(cur.destinationsUnlocked, routeIndex + 1);
-    const continueRoute = routeIndex >= ROUTES.length - 1 ? ROUTES.length - 1 : routeIndex + 1;
-    saveProgress(dest, Math.max(cur.continueRoute, continueRoute));
+  function loadBossBeat() {
+    try {
+      return window.localStorage.getItem(CONFIG.STORAGE_BOSS_BEAT) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function saveBossBeat() {
+    try {
+      window.localStorage.setItem(CONFIG.STORAGE_BOSS_BEAT, "1");
+    } catch (e) {}
   }
 
   function loadTotalStars() {
@@ -656,9 +686,20 @@
 
   function isRocketUnlocked(id) {
     const def = rocketDef(id);
-    if (def.bossOnly) return false;
+    if (def.bossOnly) return loadBossBeat();
     if (def.starsRequired <= 0) return true;
     return loadTotalStars() >= def.starsRequired;
+  }
+
+  function unlockGoldenRocketBanner() {
+    saveBossBeat();
+    const seen = loadUnlockSeen();
+    if (!seen.golden) {
+      seen.golden = true;
+      saveUnlockSeen(seen);
+      showLevelMessage("🚀 Golden rocket unlocked: Beat the Asteroid King!", false);
+      game.toastT = CONFIG.TOAST_SECONDS;
+    }
   }
 
   function selectRocket(id) {
@@ -773,24 +814,7 @@
       startBrief.classList.add("is-hidden");
       startHelpButton.classList.remove("is-hidden");
     }
-    const prog = loadProgress();
-    if (continueButton) {
-      if (prog.continueRoute > 0 && prog.continueRoute < ROUTES.length) {
-        const p = PLANET_STARTS[prog.continueRoute];
-        continueButton.textContent = "Continue from " + p.emoji + " " + p.name;
-        continueButton.classList.remove("is-hidden");
-      } else if (prog.destinationsUnlocked >= ROUTES.length) {
-        const p = PLANET_STARTS[ROUTES.length - 1];
-        continueButton.textContent = "Continue from " + p.emoji + " " + p.name;
-        continueButton.classList.remove("is-hidden");
-      } else {
-        continueButton.classList.add("is-hidden");
-      }
-    }
-    if (planetPickerButton) {
-      planetPickerButton.classList.toggle("is-hidden", prog.destinationsUnlocked < 1);
-    }
-    rebuildPlanetPicker();
+    purgeLegacyPlanetProgress();
     rebuildHangar();
     if (hangarStarTotal) {
       const total = loadTotalStars();
@@ -815,8 +839,7 @@
       if (!unlocked) card.classList.add("hangar-card--locked");
 
       let status = "Locked";
-      if (r.bossOnly) status = "Locked";
-      else if (!unlocked) status = "Locked";
+      if (!unlocked) status = "Locked";
       else if (r.id === selected) status = "Selected";
       else status = "Unlocked";
 
@@ -881,35 +904,12 @@
     }
   }
 
-  function rebuildPlanetPicker() {
-    if (!planetPickerList) return;
-    planetPickerList.innerHTML = "";
-    const prog = loadProgress();
-    const maxReplay = Math.min(prog.destinationsUnlocked, ROUTES.length - 1);
-    for (let i = 0; i <= maxReplay; i++) {
-      const p = PLANET_STARTS[i];
-      const route = ROUTES[i];
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "btn btn--blue planet-picker__btn";
-      btn.dataset.routeIndex = String(i);
-      btn.setAttribute("data-testid", "planet-pick-" + i);
-      btn.textContent = p.emoji + " " + p.name + " → " + route.to;
-      btn.addEventListener("click", function () {
-        resumeAudio();
-        launchFromRoute(i);
-      });
-      planetPickerList.appendChild(btn);
-    }
-  }
-
   function launchFromRoute(index) {
-    hideOverlay(planetPicker);
     if (hangarOverlay) hideOverlay(hangarOverlay);
     hideOverlay(startOverlay);
     hideOverlay(pauseOverlay);
     hideOverlay(helpOverlay);
-    hideOverlay(livesResetOverlay);
+    if (gameOverOverlay) hideOverlay(gameOverOverlay);
     hideOverlay(endOverlay);
     markHowtoSeen();
     beginRoute(index);
@@ -926,14 +926,21 @@
     else if (pct <= 0.65) shieldBar.classList.add("is-yellow");
 
     const route = getRoute();
-    const distPct = clamp(game.distance / route.distance, 0, 1);
-    distanceFill.style.height = Math.round(distPct * 100) + "%";
+    if (phase === "boss" && game.boss) {
+      const bossPct = clamp(game.boss.health / game.boss.maxHealth, 0, 1);
+      distanceFill.style.height = Math.round(bossPct * 100) + "%";
+      routeValue.textContent = "👑";
+      distancePlanet.textContent = "🌌";
+    } else {
+      const distPct = route.distance > 0 ? clamp(game.distance / route.distance, 0, 1) : 0;
+      distanceFill.style.height = Math.round(distPct * 100) + "%";
+      routeValue.textContent = String(route.level);
+      distancePlanet.textContent = planetBadge(route.toPlanet) || route.toEmoji;
+    }
 
     const hearts = [];
     for (let i = 0; i < CONFIG.MAX_LIVES; i++) hearts.push(i < game.lives ? "❤️" : "🖤");
     livesValue.textContent = hearts.join("");
-    routeValue.textContent = String(route.level);
-    distancePlanet.textContent = planetBadge(route.toPlanet) || route.toEmoji;
     if (starValue) starValue.textContent = String(game.starsCollected);
     if (scoreValue) scoreValue.textContent = String(game.score);
   }
@@ -1080,7 +1087,7 @@
   }
 
   function canTakeDamage() {
-    return phase === "running" && game.invuln <= 0 && game.fx.bubble <= 0;
+    return (phase === "running" || phase === "boss") && game.invuln <= 0 && game.fx.bubble <= 0;
   }
 
   function smashJunk(o, i) {
@@ -1113,28 +1120,465 @@
     updateHud();
   }
 
+  function bossStageFromHealth() {
+    if (!game.boss) return 1;
+    const r = game.boss.health / game.boss.maxHealth;
+    if (r > 0.66) return 1;
+    if (r > 0.33) return 2;
+    return 3;
+  }
+
+  function resetBossFightCore() {
+    game.boss = {
+      health: CONFIG.BOSS_MAX_HEALTH,
+      maxHealth: CONFIG.BOSS_MAX_HEALTH,
+      x: worldW() / 2,
+      drift: 1,
+      mouthGlow: 0,
+      attackPhase: "cooldown",
+      attackTimer: 1.1,
+      burstLeft: 0,
+      playerFireCd: 0,
+      explodeT: 0,
+    };
+    game.playerBullets.length = 0;
+    game.bossShots.length = 0;
+    game.obstacles.length = 0;
+    game.powerBubble = null;
+    game.powerUpsThisLevel = 0;
+    game.powerSpawnTimer = randRange(6, 14);
+    game.starSpawnTimer = randRange(1.2, 2.4);
+    game.heartPickup = null;
+    game.heartCooldown = 5;
+    game.scrollSpeed = ROUTES[ROUTES.length - 1].scrollSpeed;
+  }
+
+  function startBossFight() {
+    game.bossActive = true;
+    game.pointerDown = false;
+    game.distance = 0;
+    resetRocketToPlayPosition();
+    resetBossFightCore();
+    game.shield = clamp(game.shield + CONFIG.LAND_SHIELD_BONUS, 0, CONFIG.MAX_SHIELD);
+    if (distancePlanet) distancePlanet.textContent = "🌌";
+    if (routeValue) routeValue.textContent = "👑";
+    showLevelMessage("👑 Asteroid King — Galaxy Gate!", true);
+    phase = "boss";
+    pauseReason = "";
+    lastTime = 0;
+    updateHud();
+    if (E2E_MODE) {
+      stage.dataset.rocketBoss = "1";
+      if (game.boss) game.boss.attackTimer = 0.25;
+    }
+  }
+
+  function showVictoryScreen() {
+    phase = "victory";
+    game.bossActive = false;
+    if (E2E_MODE) delete stage.dataset.rocketBoss;
+    unlockGoldenRocketBanner();
+    configureStartCard();
+    const endTitle = document.getElementById("endTitle");
+    const endText = document.getElementById("endText");
+    const victoryStars = document.getElementById("victoryStars");
+    if (endTitle) endTitle.textContent = "Galaxy Gate Open!";
+    if (endText) endText.textContent = "The Asteroid King crumbled! You opened the Galaxy Gate.";
+    if (victoryStars) victoryStars.textContent = String(game.starsCollected);
+    showOverlay(endOverlay);
+  }
+
+  function spawnBossProjectile(kind, x, y) {
+    const isBig = kind === "big";
+    const w = isBig ? 58 : 30;
+    const h = isBig ? 58 : 30;
+    game.bossShots.push({
+      kind: kind,
+      x: x,
+      y: y,
+      vy: isBig ? 210 : randRange(175, 235),
+      vx: randRange(-30, 30),
+      w: w,
+      h: h,
+      angle: 0,
+      spin: randRange(-2, 2),
+      split: false,
+      damage: isBig ? CONFIG.BOSS_SHOT_BIG_DAMAGE : CONFIG.BOSS_SHOT_SMALL_DAMAGE,
+    });
+  }
+
+  function fireBossAttackShot() {
+    if (!game.boss) return;
+    const stage = bossStageFromHealth();
+    const mx = game.boss.x;
+    const my = CONFIG.BOSS_BODY_Y + 52;
+    if (stage === 3) spawnBossProjectile("big", mx, my);
+    else spawnBossProjectile("small", mx + randRange(-28, 28), my);
+    tone(120 + stage * 18, 0.1, "sawtooth", 0.05);
+  }
+
+  function beginBossWarn() {
+    if (!game.boss) return;
+    game.boss.attackPhase = "warn";
+    game.boss.attackTimer = CONFIG.BOSS_WARN_TIME;
+    game.boss.mouthGlow = 1;
+  }
+
+  function tickBossAttack(dt) {
+    if (!game.boss || game.boss.explodeT > 0) return;
+    const stage = bossStageFromHealth();
+    const cooldown =
+      stage === 1 ? CONFIG.BOSS_COOLDOWN_STAGE1 : stage === 2 ? CONFIG.BOSS_COOLDOWN_STAGE2 : CONFIG.BOSS_COOLDOWN_STAGE3;
+
+    if (game.boss.attackPhase === "cooldown") {
+      game.boss.attackTimer -= dt;
+      if (game.boss.attackTimer <= 0) {
+        game.boss.burstLeft = stage === 2 ? 3 : 1;
+        beginBossWarn();
+      }
+      return;
+    }
+
+    if (game.boss.attackPhase === "gap") {
+      game.boss.attackTimer -= dt;
+      if (game.boss.attackTimer <= 0) beginBossWarn();
+      return;
+    }
+
+    if (game.boss.attackPhase === "warn") {
+      game.boss.attackTimer -= dt;
+      game.boss.mouthGlow = clamp(game.boss.attackTimer / CONFIG.BOSS_WARN_TIME, 0.12, 1);
+      if (game.boss.attackTimer <= 0) {
+        game.boss.mouthGlow = 0;
+        fireBossAttackShot();
+        game.boss.burstLeft -= 1;
+        if (game.boss.burstLeft > 0) {
+          game.boss.attackPhase = "gap";
+          game.boss.attackTimer = CONFIG.BOSS_BURST_GAP;
+        } else {
+          game.boss.attackPhase = "cooldown";
+          game.boss.attackTimer = cooldown;
+        }
+      }
+    }
+  }
+
+  function applyBossHitDamage(dmg) {
+    if (!canTakeDamage()) return;
+    game.shield -= dmg;
+    game.invuln = CONFIG.INVULN_TIME;
+    game.hitFlash = 0.35;
+    game.shake = 0.4;
+    lastHitType = "bossShot";
+    playBump();
+    if (game.shield <= 0) {
+      game.shield = 0;
+      loseLife();
+    }
+    updateHud();
+  }
+
+  function updateBossFight(dt) {
+    if (!game.boss) return;
+
+    if (game.toastT > 0) {
+      game.toastT -= dt;
+      if (game.toastT <= 0) hideLevelToast();
+    }
+
+    if (game.boss.explodeT > 0) {
+      game.boss.explodeT -= dt;
+      for (let i = 0; i < game.bgStars.length; i++) {
+        game.bgStars[i].twinkle += dt * 4;
+      }
+      if (game.boss.explodeT <= 0) showVictoryScreen();
+      updateHud();
+      return;
+    }
+
+    const half = CONFIG.ROCKET_W / 2 + 8;
+    const keySpeed = 420;
+    if (game.keys.left) game.rocket.vx = -keySpeed;
+    else if (game.keys.right) game.rocket.vx = keySpeed;
+    else if (!game.pointerDown) game.rocket.vx *= 0.85;
+    game.rocket.x += game.rocket.vx * dt;
+    game.rocket.x = clamp(game.rocket.x, half, worldW() - half);
+
+    if (game.pointerDown) {
+      const flex = CONFIG.ROCKET_Y_FLEX * 0.35;
+      game.rocket.y = clamp(game.rocket.y, CONFIG.ROCKET_Y - flex, CONFIG.ROCKET_Y + 10);
+    } else {
+      game.rocket.y = lerp(game.rocket.y, CONFIG.ROCKET_Y, dt * 3.5);
+    }
+
+    game.boss.x += game.boss.drift * CONFIG.BOSS_DRIFT_SPEED * dt;
+    const margin = 150;
+    if (game.boss.x < margin) {
+      game.boss.x = margin;
+      game.boss.drift = 1;
+    } else if (game.boss.x > worldW() - margin) {
+      game.boss.x = worldW() - margin;
+      game.boss.drift = -1;
+    }
+
+    tickBossAttack(dt);
+
+    game.boss.playerFireCd -= dt;
+    if (game.boss.playerFireCd <= 0) {
+      game.playerBullets.push({
+        x: game.rocket.x,
+        y: game.rocket.y - CONFIG.ROCKET_H * 0.45,
+        vy: -540,
+      });
+      game.boss.playerFireCd = CONFIG.BOSS_PLAYER_FIRE_EVERY;
+    }
+
+    for (let i = game.playerBullets.length - 1; i >= 0; i--) {
+      const b = game.playerBullets[i];
+      b.y += b.vy * dt;
+      const bx = game.boss.x;
+      const by = CONFIG.BOSS_BODY_Y;
+      if (b.y < by + 120 && Math.abs(b.x - bx) < 130 && b.y > by - 100) {
+        game.boss.health -= CONFIG.BOSS_PLAYER_BULLET_DAMAGE;
+        game.sparkles.push({ x: b.x, y: b.y, vx: randRange(-60, 60), vy: randRange(-80, 20), life: 0.35 });
+        game.playerBullets.splice(i, 1);
+        if (game.boss.health <= 0) {
+          game.boss.health = 0;
+          game.boss.explodeT = CONFIG.BOSS_EXPLODE_SECONDS;
+          game.playerBullets.length = 0;
+          game.bossShots.length = 0;
+          tone(180, 0.35, "sawtooth", 0.08);
+          tone(90, 0.5, "square", 0.06);
+        }
+        continue;
+      }
+      if (b.y < -40) game.playerBullets.splice(i, 1);
+    }
+
+    for (let i = game.bossShots.length - 1; i >= 0; i--) {
+      const s = game.bossShots[i];
+      s.y += s.vy * dt * (1 + (bossStageFromHealth() - 1) * 0.08);
+      s.x += s.vx * dt;
+      s.angle += s.spin * dt;
+      if (s.kind === "big" && !s.split && s.y >= CONFIG.BOSS_BIG_SPLIT_Y) {
+        s.split = true;
+        const parts = 4;
+        for (let p = 0; p < parts; p++) {
+          game.bossShots.push({
+            kind: "small",
+            x: s.x + randRange(-20, 20),
+            y: s.y,
+            vy: randRange(160, 240),
+            vx: randRange(-90, 90),
+            w: 26,
+            h: 26,
+            angle: 0,
+            spin: randRange(-3, 3),
+            split: true,
+            damage: CONFIG.BOSS_SHOT_SMALL_DAMAGE * 0.85,
+          });
+        }
+        game.bossShots.splice(i, 1);
+        continue;
+      }
+      if (
+        rectsOverlap(
+          game.rocket.x,
+          game.rocket.y,
+          CONFIG.ROCKET_W,
+          CONFIG.ROCKET_H,
+          s.x,
+          s.y,
+          s.w,
+          s.h,
+          CONFIG.ROCKET_PADDING
+        )
+      ) {
+        applyBossHitDamage(s.damage * speedFactor());
+        game.bossShots.splice(i, 1);
+        continue;
+      }
+      if (s.y > CONFIG.WORLD_H + 80) game.bossShots.splice(i, 1);
+    }
+
+    game.starSpawnTimer -= dt;
+    if (game.starSpawnTimer <= 0) {
+      spawnPickup();
+      game.starSpawnTimer = randRange(CONFIG.BOSS_STAR_SPAWN_EVERY[0], CONFIG.BOSS_STAR_SPAWN_EVERY[1]);
+    }
+    game.powerSpawnTimer -= dt;
+    if (game.powerSpawnTimer <= 0) {
+      spawnPowerBubble();
+      game.powerSpawnTimer = randRange(CONFIG.BOSS_POWER_SPAWN_EVERY[0], CONFIG.BOSS_POWER_SPAWN_EVERY[1]);
+    }
+
+    if (game.fx.bubble > 0) game.fx.bubble = Math.max(0, game.fx.bubble - dt);
+    if (game.fx.speed > 0) game.fx.speed = Math.max(0, game.fx.speed - dt);
+    if (game.fx.magnet > 0) game.fx.magnet = Math.max(0, game.fx.magnet - dt);
+    updateFxHud();
+
+    const collectR = CONFIG.STAR_RADIUS + CONFIG.ROCKET_W * 0.34;
+    for (let i = game.pickups.length - 1; i >= 0; i--) {
+      const p = game.pickups[i];
+      p.y += p.vy * dt;
+      p.pulse += dt * 5;
+      if (game.fx.magnet > 0) {
+        const dxm = game.rocket.x - p.x;
+        const dym = game.rocket.y - p.y;
+        const dist = Math.sqrt(dxm * dxm + dym * dym);
+        if (dist < CONFIG.MAGNET_RADIUS && dist > 4) {
+          const pull = CONFIG.MAGNET_PULL * dt * (1 - dist / CONFIG.MAGNET_RADIUS);
+          p.x += (dxm / dist) * pull;
+          p.y += (dym / dist) * pull * 0.85;
+        }
+      }
+      const dx = p.x - game.rocket.x;
+      const dy = p.y - game.rocket.y;
+      if (dx * dx + dy * dy < collectR * collectR) {
+        collectPickup(p);
+        game.pickups.splice(i, 1);
+        continue;
+      }
+      if (p.y > CONFIG.WORLD_H + 60) game.pickups.splice(i, 1);
+    }
+
+    if (game.heartCooldown > 0) game.heartCooldown -= dt;
+    const shieldLow = game.shield / CONFIG.MAX_SHIELD < CONFIG.HEART_LOW_SHIELD;
+    if (shieldLow && !game.heartPickup && game.heartCooldown <= 0) {
+      const hr = CONFIG.HEART_RADIUS;
+      game.heartPickup = {
+        x: randRange(hr + 30, worldW() - hr - 30),
+        y: -hr - 40,
+        vy: randRange(70, 120),
+        pulse: 0,
+      };
+    }
+    if (game.heartPickup) {
+      const h = game.heartPickup;
+      h.y += h.vy * dt;
+      h.pulse += dt * 4;
+      const dx = h.x - game.rocket.x;
+      const dy = h.y - game.rocket.y;
+      const cr = CONFIG.HEART_RADIUS + CONFIG.ROCKET_W * 0.32;
+      if (dx * dx + dy * dy < cr * cr) {
+        game.shield = clamp(game.shield + CONFIG.HEART_HEAL, 0, CONFIG.MAX_SHIELD);
+        game.heartPickup = null;
+        game.heartCooldown = CONFIG.HEART_COOLDOWN;
+        playHeartHeal();
+      } else if (h.y > CONFIG.WORLD_H + 80) {
+        game.heartPickup = null;
+      }
+    }
+
+    if (game.powerBubble) {
+      const pb = game.powerBubble;
+      pb.y += pb.vy * dt;
+      pb.pulse += dt * 4.5;
+      const dx = pb.x - game.rocket.x;
+      const dy = pb.y - game.rocket.y;
+      const pr = CONFIG.POWER_RADIUS + CONFIG.ROCKET_W * 0.3;
+      if (dx * dx + dy * dy < pr * pr) {
+        applyPowerUp(pb.type);
+        game.powerBubble = null;
+      } else if (pb.y > CONFIG.WORLD_H + 90) game.powerBubble = null;
+    }
+
+    if (game.invuln > 0) game.invuln -= dt;
+    if (game.hitFlash > 0) game.hitFlash -= dt;
+    if (game.shake > 0) game.shake -= dt;
+
+    for (let i = 0; i < game.bgStars.length; i++) {
+      const st = game.bgStars[i];
+      st.y += 45 * st.spd * dt;
+      st.twinkle += dt * 1.8;
+      if (st.y > CONFIG.WORLD_H) {
+        st.y = -4;
+        st.x = Math.random() * worldW();
+      }
+    }
+
+    updateHud();
+  }
+
+  function restartCurrentLevelAfterLifeLost() {
+    if (phase === "boss" || game.bossActive) {
+      game.pointerDown = false;
+      game.pointerId = -1;
+      game.shield = CONFIG.MAX_SHIELD;
+      game.invuln = CONFIG.INVULN_TIME;
+      game.hitFlash = 0;
+      game.shake = 0;
+      game.fx.bubble = 0;
+      game.fx.speed = 0;
+      game.fx.magnet = 0;
+      updateFxHud();
+      resetRocketToPlayPosition();
+      resetBossFightCore();
+      showLevelMessage("Try again — Galaxy Gate 👑", true);
+      phase = "boss";
+      pauseReason = "";
+      lastTime = 0;
+      updateHud();
+      return;
+    }
+    const route = getRoute();
+    game.pointerDown = false;
+    game.pointerId = -1;
+    game.distance = 0;
+    game.shield = CONFIG.MAX_SHIELD;
+    game.invuln = CONFIG.INVULN_TIME;
+    game.hitFlash = 0;
+    game.shake = 0;
+    game.obstacles.length = 0;
+    game.pickups.length = 0;
+    game.heartPickup = null;
+    game.heartCooldown = 4;
+    game.powerBubble = null;
+    game.powerUpsThisLevel = 0;
+    game.powerSpawnTimer = randRange(8, 16);
+    game.spawnTimer = 0.35;
+    game.starSpawnTimer = 0.45;
+    game.fx.bubble = 0;
+    game.fx.speed = 0;
+    game.fx.magnet = 0;
+    updateFxHud();
+    resetTwistState();
+    resetRocketToPlayPosition();
+    game.scrollSpeed = route.scrollSpeed;
+    showLevelMessage("Try again — " + route.from + " → " + route.to, true);
+    phase = "running";
+    pauseReason = "";
+    lastTime = 0;
+    updateHud();
+  }
+
+  function showGameOver() {
+    phase = "gameOver";
+    game.pointerDown = false;
+    if (gameOverStars) gameOverStars.textContent = String(game.starsCollected);
+    if (gameOverOverlay) showOverlay(gameOverOverlay);
+  }
+
+  function playAgainFromGameOver() {
+    if (gameOverOverlay) hideOverlay(gameOverOverlay);
+    hideOverlay(endOverlay);
+    hideOverlay(startOverlay);
+    game.routeIndex = 0;
+    resetLevelRun(false);
+    beginRoute(0);
+    phase = "running";
+    pauseReason = "";
+    lastTime = 0;
+  }
+
   function loseLife() {
     game.lives -= 1;
     updateHud();
     if (game.lives <= 0) {
-      phase = "livesReset";
-      game.pointerDown = false;
-      showOverlay(livesResetOverlay);
+      showGameOver();
       return;
     }
-    game.shield = CONFIG.MAX_SHIELD;
-    game.invuln = CONFIG.INVULN_TIME;
-    updateHud();
-  }
-
-  function retryPlanet() {
-    hideOverlay(livesResetOverlay);
-    resetLevelRun(true);
-    const route = getRoute();
-    showLevelMessage("Back at " + route.from + " — dodge!", true);
-    phase = "running";
-    pauseReason = "";
-    lastTime = 0;
+    restartCurrentLevelAfterLifeLost();
   }
 
   function resetRocketToPlayPosition() {
@@ -1174,12 +1618,8 @@
     game.shield = clamp(game.shield + CONFIG.LAND_SHIELD_BONUS, 0, CONFIG.MAX_SHIELD);
     showLevelMessage(route.welcome, false);
     game.toastT = CONFIG.TOAST_SECONDS;
-    recordRouteComplete(game.routeIndex);
-
     if (game.routeIndex >= ROUTES.length - 1) {
-      phase = "complete";
-      configureStartCard();
-      showOverlay(endOverlay);
+      startBossFight();
       return;
     }
 
@@ -1208,6 +1648,11 @@
   }
 
   function update(dt) {
+    if (phase === "boss") {
+      if (hasModalOpen()) return;
+      updateBossFight(dt);
+      return;
+    }
     if (phase !== "running" && phase !== "landing" && phase !== "dash") return;
     if (hasModalOpen()) return;
 
@@ -1272,7 +1717,9 @@
     let routeSpeed = route.scrollSpeed;
     if (route.twist === "spinJunk") routeSpeed *= 1.06;
     if (route.twist === "finalRun") routeSpeed *= 1.1;
-    game.scrollSpeed = routeSpeed * (1 + game.distance / route.distance) * 0.35 + routeSpeed * 0.65;
+    const ramp = CONFIG.LEVEL_DISTANCE_RAMP;
+    const distFrac = route.distance > 0 ? game.distance / route.distance : 0;
+    game.scrollSpeed = routeSpeed * ((1 + distFrac) * ramp + (1 - ramp));
     const speedMult = game.fx.speed > 0 ? CONFIG.SPEED_BOOST_MULT : 1;
     game.scroll += game.scrollSpeed * dt * accel * speedMult;
     game.distance += game.scrollSpeed * dt * accel * speedMult;
@@ -1910,6 +2357,166 @@
     ctx.restore();
   }
 
+  function drawBossHealthBar() {
+    if (!game.boss || phase !== "boss") return;
+    const pct = clamp(game.boss.health / game.boss.maxHealth, 0, 1);
+    const w = worldW() - 48;
+    const x = 24;
+    const y = 18;
+    const h = 18;
+    ctx.save();
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.fillRect(x - 4, y - 4, w + 8, h + 8);
+    ctx.fillStyle = "rgba(40,40,50,0.9)";
+    ctx.fillRect(x, y, w, h);
+    const grad = ctx.createLinearGradient(x, 0, x + w, 0);
+    grad.addColorStop(0, "#ff6b35");
+    grad.addColorStop(0.5, "#ffcc33");
+    grad.addColorStop(1, "#e53935");
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, w * pct, h);
+    ctx.strokeStyle = "rgba(255,240,200,0.85)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = "#fff8e1";
+    ctx.font = "bold 13px system-ui,sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Asteroid King", worldW() / 2, y + 14);
+    ctx.restore();
+  }
+
+  function drawAsteroidKing() {
+    if (!game.boss) return;
+    const cx = game.boss.x;
+    const cy = CONFIG.BOSS_BODY_Y;
+    const explode = game.boss.explodeT > 0;
+    const t = performance.now() / 1000;
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (explode) {
+      const k = 1 + (CONFIG.BOSS_EXPLODE_SECONDS - game.boss.explodeT) * 1.8;
+      ctx.globalAlpha = clamp(game.boss.explodeT / CONFIG.BOSS_EXPLODE_SECONDS, 0, 1);
+      ctx.rotate(Math.sin(t * 18) * 0.15);
+      ctx.scale(k, k);
+    }
+
+    ctx.fillStyle = "#6b5a48";
+    ctx.beginPath();
+    ctx.moveTo(-130, 30);
+    ctx.lineTo(-150, -80);
+    ctx.lineTo(-60, -130);
+    ctx.lineTo(40, -120);
+    ctx.lineTo(130, -70);
+    ctx.lineTo(140, 40);
+    ctx.lineTo(70, 90);
+    ctx.lineTo(-90, 85);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#3e3428";
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    ctx.fillStyle = "#8a7460";
+    for (let i = 0; i < 8; i++) {
+      const ang = i * 0.9 + t * 0.2;
+      ctx.beginPath();
+      ctx.arc(Math.cos(ang) * 90, Math.sin(ang) * 55 - 20, 14 + (i % 2) * 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = "#ffd54f";
+    ctx.beginPath();
+    ctx.moveTo(-55, -145);
+    ctx.lineTo(0, -195);
+    ctx.lineTo(55, -145);
+    ctx.lineTo(40, -125);
+    ctx.lineTo(-40, -125);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#f9a825";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(-42, -35, 22, 0, Math.PI * 2);
+    ctx.arc(42, -35, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#1a1a2e";
+    ctx.beginPath();
+    ctx.arc(-38, -32, 10, 0, Math.PI * 2);
+    ctx.arc(46, -32, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#2d2418";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 18, 45, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+
+    const glow = game.boss.mouthGlow;
+    if (glow > 0.08 && !explode) {
+      const pulse = 0.55 + 0.45 * Math.sin(t * 22);
+      ctx.fillStyle = "rgba(255, 220, 80, " + (glow * pulse * 0.95) + ")";
+      ctx.beginPath();
+      ctx.arc(0, 52, 18 + glow * 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255, 120, 40, " + (glow * 0.7) + ")";
+      ctx.beginPath();
+      ctx.arc(-28, 8, 10 + glow * 8, 0, Math.PI * 2);
+      ctx.arc(28, 8, 10 + glow * 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    if (explode) {
+      for (let i = 0; i < 22; i++) {
+        const ang = (i / 22) * Math.PI * 2 + t * 5;
+        const r = 80 + (CONFIG.BOSS_EXPLODE_SECONDS - game.boss.explodeT) * 180;
+        ctx.fillStyle = i % 2 === 0 ? "rgba(255,200,80,0.8)" : "rgba(200,120,60,0.7)";
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r * 0.7, 8 + (i % 3) * 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawBossShots() {
+    for (let i = 0; i < game.bossShots.length; i++) {
+      const s = game.bossShots[i];
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.angle);
+      ctx.fillStyle = s.kind === "big" ? "#7a6a58" : "#9a8870";
+      const w = s.w;
+      const h = s.h;
+      ctx.beginPath();
+      ctx.moveTo(0, -h * 0.45);
+      ctx.lineTo(w * 0.4, 0);
+      ctx.lineTo(0, h * 0.5);
+      ctx.lineTo(-w * 0.42, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#4a3f32";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawPlayerBullets() {
+    ctx.save();
+    ctx.fillStyle = "#ffe566";
+    for (let i = 0; i < game.playerBullets.length; i++) {
+      const b = game.playerBullets[i];
+      ctx.shadowColor = "#ff9900";
+      ctx.shadowBlur = 8;
+      ctx.fillRect(b.x - 3, b.y - 14, 6, 18);
+    }
+    ctx.restore();
+  }
+
   function drawWaveWarning() {
     if (game.warnFlash <= 0) return;
     const pulse = 0.22 + 0.18 * Math.sin(performance.now() / 60);
@@ -1936,6 +2543,22 @@
     if (phase === "dash") drawDashStreaks();
 
     const route = getRoute();
+    if (phase === "boss" || game.bossActive) {
+      drawBossHealthBar();
+      drawAsteroidKing();
+      for (let i = 0; i < game.pickups.length; i++) {
+        const p = game.pickups[i];
+        drawPickupStar(p.x, p.y, p.pulse);
+      }
+      if (game.heartPickup) drawHeartPickup(game.heartPickup.x, game.heartPickup.y, game.heartPickup.pulse);
+      if (game.powerBubble) drawPowerBubble(game.powerBubble);
+      drawBossShots();
+      const flash = game.invuln > 0 && game.hitFlash > 0;
+      drawPlayerBullets();
+      drawRocket(game.rocket.x, game.rocket.y, flash, 1);
+      return;
+    }
+
     if (phase === "landing" || phase === "dash" || game.planetY > -400) {
       drawPlanet(game.planetY, route);
     }
@@ -2018,11 +2641,11 @@
     try {
       stage.setPointerCapture(e.pointerId);
     } catch (err) {}
-    if (phase === "running") applyPointerTarget(pointerWorld(e));
+    if (phase === "running" || phase === "boss") applyPointerTarget(pointerWorld(e));
   }
 
   function applyPointerTarget(p) {
-    if (phase !== "running") return;
+    if (phase !== "running" && phase !== "boss") return;
     game.rocket.x = p.x;
     const targetY = p.y - CONFIG.TOUCH_LIFT;
     game.rocket.y = clamp(targetY, CONFIG.ROCKET_Y - CONFIG.ROCKET_Y_FLEX, CONFIG.ROCKET_Y + 12);
@@ -2030,7 +2653,7 @@
 
   function onPointerMove(e) {
     if (!game.pointerDown) return;
-    if (phase !== "running") return;
+    if (phase !== "running" && phase !== "boss") return;
     if (e.pointerId !== undefined && game.pointerId !== e.pointerId) return;
     e.preventDefault();
     applyPointerTarget(pointerWorld(e));
@@ -2057,7 +2680,7 @@
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") game.keys.left = true;
     if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") game.keys.right = true;
     if (e.key === " " || e.key === "Escape") {
-      if (phase === "running" || phase === "landing" || phase === "dash") pauseRun("key");
+      if (phase === "running" || phase === "landing" || phase === "dash" || phase === "boss") pauseRun("key");
     }
   });
   document.addEventListener("keyup", function (e) {
@@ -2069,23 +2692,6 @@
     resumeAudio();
     startRun();
   });
-  if (continueButton) {
-    continueButton.addEventListener("click", function () {
-      resumeAudio();
-      continueRun();
-    });
-  }
-  if (planetPickerButton) {
-    planetPickerButton.addEventListener("click", function () {
-      rebuildPlanetPicker();
-      showOverlay(planetPicker);
-    });
-  }
-  if (closePlanetPicker) {
-    closePlanetPicker.addEventListener("click", function () {
-      hideOverlay(planetPicker);
-    });
-  }
   if (hangarButton) {
     hangarButton.addEventListener("click", function () {
       resumeAudio();
@@ -2102,7 +2708,7 @@
     resumeRun();
   });
   document.getElementById("pauseButton").addEventListener("click", function () {
-    if (phase === "running" || phase === "landing" || phase === "dash") pauseRun("button");
+    if (phase === "running" || phase === "landing" || phase === "dash" || phase === "boss") pauseRun("button");
     else if (phase === "paused") resumeRun();
   });
   document.getElementById("helpButton").addEventListener("click", function () {
@@ -2114,10 +2720,13 @@
   document.getElementById("closeHelpButton").addEventListener("click", function () {
     hideHelp();
   });
-  document.getElementById("retryPlanetButton").addEventListener("click", function () {
-    resumeAudio();
-    retryPlanet();
-  });
+  const gameOverPlayAgain = document.getElementById("gameOverPlayAgain");
+  if (gameOverPlayAgain) {
+    gameOverPlayAgain.addEventListener("click", function () {
+      resumeAudio();
+      playAgainFromGameOver();
+    });
+  }
   document.getElementById("playAgainButton").addEventListener("click", function () {
     resumeAudio();
     game.routeIndex = 0;
@@ -2132,7 +2741,7 @@
   if (window.BadriOverlayPause) {
     window.BadriOverlayPause.installVisibilityPause({
       isRunning: function () {
-        return phase === "running" || phase === "landing" || phase === "dash";
+        return phase === "running" || phase === "landing" || phase === "dash" || phase === "boss";
       },
       onPause: function () {
         pausedForTabHidden = true;
@@ -2227,6 +2836,8 @@
         lives: game.lives,
         shield: Math.round(game.shield * 10) / 10,
         routeLevel: route.level,
+        bossActive: game.bossActive,
+        bossStage: game.boss ? bossStageFromHealth() : 0,
         distance: Math.floor(game.distance),
         distanceGoal: route.distance,
         invuln: game.invuln,
@@ -2252,7 +2863,7 @@
       };
     },
     isRocketAtPlayPosition: function () {
-      if (phase !== "running") return false;
+      if (phase !== "running" && phase !== "boss") return false;
       const dy = Math.abs(game.rocket.y - CONFIG.ROCKET_Y);
       return dy <= 28 && game.rocket.y > CONFIG.WORLD_H * 0.68;
     },
@@ -2298,8 +2909,29 @@
         showerCooldown: game.showerCooldown,
       };
     },
-    getProgress: function () {
-      return loadProgress();
+    getLevelTiming: function () {
+      return ROUTES.map(function (route, i) {
+        return {
+          level: route.level,
+          targetSeconds: CONFIG.LEVEL_TARGET_SECONDS[i],
+          distance: route.distance,
+          scrollSpeed: route.scrollSpeed,
+          estimatedSeconds: Math.round(estimateLevelSeconds(route.distance, route.scrollSpeed) * 10) / 10,
+        };
+      });
+    },
+    forceLoseLifeForTest: function () {
+      if (!E2E_MODE) return false;
+      game.shield = 0;
+      loseLife();
+      return true;
+    },
+    forceGameOverForTest: function () {
+      if (!E2E_MODE) return false;
+      game.lives = 1;
+      game.shield = 0;
+      loseLife();
+      return phase === "gameOver";
     },
     getRouteCount: function () {
       return ROUTES.length;
@@ -2407,6 +3039,94 @@
     clearObstaclesForTest: function () {
       if (!E2E_MODE) return;
       game.obstacles.length = 0;
+    },
+    setDistanceForTest: function (d) {
+      if (!E2E_MODE) return;
+      game.distance = Math.max(0, d);
+    },
+    getBossConfig: function () {
+      return {
+        maxHealth: CONFIG.BOSS_MAX_HEALTH,
+        bulletDamage: CONFIG.BOSS_PLAYER_BULLET_DAMAGE,
+        fireEvery: CONFIG.BOSS_PLAYER_FIRE_EVERY,
+        estimatedSeconds: Math.round(CONFIG.BOSS_MAX_HEALTH / (CONFIG.BOSS_PLAYER_BULLET_DAMAGE / CONFIG.BOSS_PLAYER_FIRE_EVERY)),
+      };
+    },
+    getBossState: function () {
+      if (!game.boss) return null;
+      return {
+        health: game.boss.health,
+        maxHealth: game.boss.maxHealth,
+        stage: bossStageFromHealth(),
+        mouthGlow: game.boss.mouthGlow,
+        attackPhase: game.boss.attackPhase,
+        bossShots: game.bossShots.length,
+        explodeT: game.boss.explodeT,
+      };
+    },
+    isBossBeat: function () {
+      return loadBossBeat();
+    },
+    clearBossBeatForTest: function () {
+      if (!E2E_MODE) return;
+      try {
+        window.localStorage.removeItem(CONFIG.STORAGE_BOSS_BEAT);
+      } catch (e) {}
+    },
+    startBossForTest: function () {
+      if (!E2E_MODE) return false;
+      hideOverlay(startOverlay);
+      hideOverlay(endOverlay);
+      if (gameOverOverlay) hideOverlay(gameOverOverlay);
+      game.routeIndex = ROUTES.length - 1;
+      game.lives = CONFIG.MAX_LIVES;
+      game.shield = CONFIG.MAX_SHIELD;
+      game.starsCollected = game.starsCollected || 0;
+      startBossFight();
+      return true;
+    },
+    setBossHealthForTest: function (hp) {
+      if (!E2E_MODE || !game.boss) return;
+      game.boss.health = clamp(hp, 0, game.boss.maxHealth);
+    },
+    setBossStageForTest: function (stage) {
+      if (!E2E_MODE || !game.boss) return;
+      const s = clamp(stage, 1, 3);
+      if (s === 1) game.boss.health = game.boss.maxHealth * 0.9;
+      else if (s === 2) game.boss.health = game.boss.maxHealth * 0.5;
+      else game.boss.health = game.boss.maxHealth * 0.2;
+    },
+    forceBossWinForTest: function () {
+      if (!E2E_MODE || !game.boss) return false;
+      game.boss.health = 0;
+      game.boss.explodeT = 0.05;
+      return true;
+    },
+    spawnBossShotForTest: function () {
+      if (!E2E_MODE || !game.boss) return false;
+      spawnBossProjectile("small", game.boss.x, CONFIG.BOSS_BODY_Y + 60);
+      return true;
+    },
+    getBossShots: function () {
+      return game.bossShots.map(function (s) {
+        return { kind: s.kind, x: s.x, y: s.y, w: s.w, h: s.h };
+      });
+    },
+    setRocketPosForTest: function (x, y) {
+      if (!E2E_MODE) return;
+      game.rocket.x = x;
+      if (y !== undefined) game.rocket.y = y;
+      game.invuln = 0;
+    },
+    triggerBossWarnForTest: function () {
+      if (!E2E_MODE || !game.boss) return false;
+      beginBossWarn();
+      return true;
+    },
+    fireBossBigShotForTest: function () {
+      if (!E2E_MODE || !game.boss) return false;
+      spawnBossProjectile("big", game.boss.x, CONFIG.BOSS_BODY_Y + 52);
+      return true;
     },
   };
 
