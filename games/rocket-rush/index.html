@@ -90,9 +90,25 @@
               Fill the side bar to reach the next planet. Keep your <strong>shield</strong> up!
             </p>
             <p class="overlay__text is-hidden" id="startBrief">Climb to the next planet. Dodge everything!</p>
-            <div class="overlay__buttons">
+            <div class="overlay__buttons overlay__buttons--stack">
+              <button
+                class="btn btn--green overlay__btn is-hidden"
+                id="continueButton"
+                type="button"
+                data-testid="continue-button"
+              >
+                Continue
+              </button>
               <button class="btn btn--green overlay__btn" id="startButton" type="button" data-testid="start-button">
-                Blast Off ▶
+                New flight from Earth ▶
+              </button>
+              <button
+                class="btn btn--teal overlay__btn is-hidden"
+                id="planetPickerButton"
+                type="button"
+                data-testid="planet-picker-button"
+              >
+                Choose Planet 🪐
               </button>
               <button
                 class="btn btn--blue overlay__btn is-hidden"
@@ -172,11 +188,24 @@
           </div>
         </div>
 
+        <div class="overlay is-hidden" id="planetPicker" data-testid="planet-picker-overlay">
+          <div class="overlay__card overlay__card--picker">
+            <h2 class="overlay__title">Pick a planet</h2>
+            <p class="overlay__text">Replay any route you have already reached.</p>
+            <div class="planet-picker__list" id="planetPickerList"></div>
+            <button class="btn btn--purple overlay__btn" id="closePlanetPicker" type="button" data-testid="close-planet-picker">
+              Back
+            </button>
+          </div>
+        </div>
+
         <div class="overlay is-hidden" id="endOverlay" data-testid="end-overlay">
           <div class="overlay__card">
-            <p class="overlay__emoji">🪐</p>
-            <h2 class="overlay__title">Jupiter reached!</h2>
-            <p class="overlay__text">More planets are coming soon. Great flying!</p>
+            <p class="overlay__emoji">👾</p>
+            <h2 class="overlay__title" id="endTitle">Boss coming soon!</h2>
+            <p class="overlay__text" id="endText">
+              You reached Pluto! A mega boss battle is on the way. Great flying!
+            </p>
             <div class="overlay__buttons">
               <button class="btn btn--green overlay__btn" id="playAgainButton" type="button">Fly Again 🔁</button>
               <a class="btn btn--purple overlay__btn" href="../../index.html">⬅️ Back to Games</a>
