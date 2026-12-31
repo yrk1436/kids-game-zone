@@ -38,9 +38,69 @@
     HEART_LOW_SHIELD: 0.3,
     HEART_COOLDOWN: 20,
 
+    POWER_RADIUS: 24,
+    POWER_MAX_PER_LEVEL: 2,
+    POWER_SPAWN_EVERY: [20, 36],
+    BUBBLE_SHIELD_SECONDS: 5,
+    SPEED_BOOST_SECONDS: 4,
+    STAR_MAGNET_SECONDS: 8,
+    SPEED_BOOST_MULT: 1.45,
+    MAGNET_RADIUS: 220,
+    MAGNET_PULL: 520,
+    REPAIR_SHIELD: 40,
+
     STORAGE_SOUND: "badri.rocket-rush.sound",
     STORAGE_HOWTO: "badri.rocket-rush.howto",
     STORAGE_PROGRESS: "badri.rocket-rush.progress",
+    STORAGE_TOTAL_STARS: "badri.game-zone.totalStars",
+    STORAGE_HANGAR: "badri.rocket-rush.hangar",
+  };
+
+  /** Lifetime collectible stars on this device (all Game Zone games). */
+  const ROCKET_UNLOCKS = [
+    { id: "blaze", name: "Blaze", starsRequired: 0, bossOnly: false },
+    { id: "comet", name: "Comet", starsRequired: 22, bossOnly: false },
+    { id: "nebula", name: "Nebula", starsRequired: 60, bossOnly: false },
+    { id: "streak", name: "Streak", starsRequired: 130, bossOnly: false },
+    { id: "golden", name: "Golden", starsRequired: 999999, bossOnly: true, lockNote: "Beat the Asteroid King" },
+  ];
+
+  const POWERUP_TYPES = {
+    repair: {
+      id: "repair",
+      label: "Shield Repair",
+      icon: "🛠️",
+      bubble: ["#9cf0ff", "#4ec8e8"],
+      weight: 30,
+      timed: false,
+    },
+    bubble: {
+      id: "bubble",
+      label: "Bubble Shield",
+      icon: "🫧",
+      bubble: ["#e8f4ff", "#8ec8ff"],
+      weight: 14,
+      timed: true,
+      duration: CONFIG.BUBBLE_SHIELD_SECONDS,
+    },
+    speed: {
+      id: "speed",
+      label: "Speed Boost",
+      icon: "⚡",
+      bubble: ["#fff4a8", "#ffb347"],
+      weight: 28,
+      timed: true,
+      duration: CONFIG.SPEED_BOOST_SECONDS,
+    },
+    magnet: {
+      id: "magnet",
+      label: "Star Magnet",
+      icon: "🧲",
+      bubble: ["#e8c8ff", "#b47aff"],
+      weight: 28,
+      timed: true,
+      duration: CONFIG.STAR_MAGNET_SECONDS,
+    },
   };
 
   const OBSTACLE_TYPES = {
@@ -226,6 +286,12 @@
   const planetPicker = document.getElementById("planetPicker");
   const planetPickerList = document.getElementById("planetPickerList");
   const closePlanetPicker = document.getElementById("closePlanetPicker");
+  const hangarButton = document.getElementById("hangarButton");
+  const hangarOverlay = document.getElementById("hangarOverlay");
+  const hangarList = document.getElementById("hangarList");
+  const hangarStarTotal = document.getElementById("hangarStarTotal");
+  const closeHangar = document.getElementById("closeHangar");
+  const powerFxHud = document.getElementById("powerFxHud");
 
   /** @type {"ready"|"running"|"paused"|"help"|"dash"|"landing"|"livesReset"|"complete"} */
   let phase = "ready";
@@ -277,6 +343,11 @@
     pickups: [],
     heartPickup: null,
     heartCooldown: 4,
+    powerBubble: null,
+    powerSpawnTimer: 6,
+    powerUpsThisLevel: 0,
+    fx: { bubble: 0, speed: 0, magnet: 0 },
+    selectedRocket: "blaze",
     sparkles: [],
     bgStars: [],
     planetY: -280,
@@ -334,7 +405,8 @@
       !helpOverlay.classList.contains("is-hidden") ||
       !livesResetOverlay.classList.contains("is-hidden") ||
       !endOverlay.classList.contains("is-hidden") ||
-      (planetPicker && !planetPicker.classList.contains("is-hidden"))
+      (planetPicker && !planetPicker.classList.contains("is-hidden")) ||
+      (hangarOverlay && !hangarOverlay.classList.contains("is-hidden"))
     );
   }
 
@@ -376,7 +448,14 @@
     game.pickups.length = 0;
     game.heartPickup = null;
     game.heartCooldown = 4;
+    game.powerBubble = null;
+    game.powerSpawnTimer = randRange(8, 16);
+    game.powerUpsThisLevel = 0;
+    game.fx.bubble = 0;
+    game.fx.speed = 0;
+    game.fx.magnet = 0;
     game.sparkles.length = 0;
+    updateFxHud();
     game.planetY = -320;
     game.landingT = 0;
     game.toastT = 0;
@@ -396,6 +475,8 @@
 
   function beginRoute(index) {
     game.routeIndex = clamp(index, 0, ROUTES.length - 1);
+    game.selectedRocket = loadHangar().selected;
+    if (!isRocketUnlocked(game.selectedRocket)) game.selectedRocket = "blaze";
     resetLevelRun(true);
     const route = getRoute();
     distancePlanet.textContent = planetBadge(route.toPlanet) || route.toEmoji;
@@ -526,6 +607,155 @@
     saveProgress(dest, Math.max(cur.continueRoute, continueRoute));
   }
 
+  function loadTotalStars() {
+    try {
+      const n = parseInt(window.localStorage.getItem(CONFIG.STORAGE_TOTAL_STARS), 10);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function saveTotalStars(n) {
+    try {
+      window.localStorage.setItem(CONFIG.STORAGE_TOTAL_STARS, String(Math.max(0, Math.floor(n))));
+    } catch (e) {}
+  }
+
+  function addLifetimeStar() {
+    const next = loadTotalStars() + 1;
+    saveTotalStars(next);
+    checkRocketUnlocks(next);
+    return next;
+  }
+
+  function loadHangar() {
+    try {
+      const raw = window.localStorage.getItem(CONFIG.STORAGE_HANGAR);
+      if (!raw) return { selected: "blaze" };
+      const data = JSON.parse(raw);
+      return { selected: data.selected || "blaze" };
+    } catch (e) {
+      return { selected: "blaze" };
+    }
+  }
+
+  function saveHangar(selectedId) {
+    try {
+      window.localStorage.setItem(CONFIG.STORAGE_HANGAR, JSON.stringify({ selected: selectedId }));
+    } catch (e) {}
+    game.selectedRocket = selectedId;
+  }
+
+  function rocketDef(id) {
+    for (let i = 0; i < ROCKET_UNLOCKS.length; i++) {
+      if (ROCKET_UNLOCKS[i].id === id) return ROCKET_UNLOCKS[i];
+    }
+    return ROCKET_UNLOCKS[0];
+  }
+
+  function isRocketUnlocked(id) {
+    const def = rocketDef(id);
+    if (def.bossOnly) return false;
+    if (def.starsRequired <= 0) return true;
+    return loadTotalStars() >= def.starsRequired;
+  }
+
+  function selectRocket(id) {
+    if (!isRocketUnlocked(id)) return false;
+    saveHangar(id);
+    updateHangarUi();
+    return true;
+  }
+
+  function checkRocketUnlocks(total) {
+    const seen = loadUnlockSeen();
+    let changed = false;
+    for (let i = 0; i < ROCKET_UNLOCKS.length; i++) {
+      const r = ROCKET_UNLOCKS[i];
+      if (r.bossOnly || r.starsRequired <= 0) continue;
+      if (total >= r.starsRequired && !seen[r.id]) {
+        seen[r.id] = true;
+        changed = true;
+        showLevelMessage("🚀 New rocket unlocked: " + r.name + "!", false);
+        game.toastT = CONFIG.TOAST_SECONDS;
+      }
+    }
+    if (changed) saveUnlockSeen(seen);
+  }
+
+  function loadUnlockSeen() {
+    try {
+      const raw = window.localStorage.getItem(CONFIG.STORAGE_HANGAR + ".seen");
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveUnlockSeen(obj) {
+    try {
+      window.localStorage.setItem(CONFIG.STORAGE_HANGAR + ".seen", JSON.stringify(obj));
+    } catch (e) {}
+  }
+
+  function pickPowerType() {
+    let total = 0;
+    const keys = Object.keys(POWERUP_TYPES);
+    for (let i = 0; i < keys.length; i++) total += POWERUP_TYPES[keys[i]].weight;
+    let roll = Math.random() * total;
+    for (let i = 0; i < keys.length; i++) {
+      const t = POWERUP_TYPES[keys[i]];
+      roll -= t.weight;
+      if (roll <= 0) return t.id;
+    }
+    return "repair";
+  }
+
+  function spawnPowerBubble() {
+    if (game.powerBubble) return;
+    if (game.powerUpsThisLevel >= CONFIG.POWER_MAX_PER_LEVEL) return;
+    const type = pickPowerType();
+    const r = CONFIG.POWER_RADIUS;
+    game.powerBubble = {
+      type: type,
+      x: randRange(r + 32, worldW() - r - 32),
+      y: -r - randRange(24, 90),
+      vy: randRange(85, 150) + game.scrollSpeed * 0.14,
+      pulse: Math.random() * Math.PI * 2,
+    };
+    game.powerUpsThisLevel += 1;
+  }
+
+  function applyPowerUp(typeId) {
+    const spec = POWERUP_TYPES[typeId];
+    if (!spec) return;
+    showLevelMessage(spec.icon + " " + spec.label + "!", true);
+    if (typeId === "repair") {
+      game.shield = clamp(game.shield + CONFIG.REPAIR_SHIELD, 0, CONFIG.MAX_SHIELD);
+      tone(360, 0.12, "sine", 0.06);
+      updateHud();
+      updateFxHud();
+      return;
+    }
+    if (game.fx[typeId] > 0) return;
+    game.fx[typeId] = spec.duration;
+    if (typeId === "bubble") tone(520, 0.1, "sine", 0.05);
+    if (typeId === "speed") tone(640, 0.12, "triangle", 0.06);
+    if (typeId === "magnet") tone(440, 0.1, "square", 0.04);
+    updateFxHud();
+  }
+
+  function updateFxHud() {
+    if (!powerFxHud) return;
+    const bits = [];
+    if (game.fx.bubble > 0) bits.push("🫧 " + game.fx.bubble.toFixed(1) + "s");
+    if (game.fx.speed > 0) bits.push("⚡ " + game.fx.speed.toFixed(1) + "s");
+    if (game.fx.magnet > 0) bits.push("🧲 " + game.fx.magnet.toFixed(1) + "s");
+    powerFxHud.textContent = bits.join("  ");
+    powerFxHud.classList.toggle("is-hidden", bits.length === 0);
+  }
+
   function resetTwistState() {
     game.wavePhase = "idle";
     game.waveTimer = 0;
@@ -561,6 +791,66 @@
       planetPickerButton.classList.toggle("is-hidden", prog.destinationsUnlocked < 1);
     }
     rebuildPlanetPicker();
+    rebuildHangar();
+    if (hangarStarTotal) {
+      const total = loadTotalStars();
+      hangarStarTotal.textContent = total + " ⭐ collected (all games)";
+    }
+  }
+
+  function rebuildHangar() {
+    if (!hangarList) return;
+    hangarList.innerHTML = "";
+    const total = loadTotalStars();
+    const selected = loadHangar().selected;
+    for (let i = 0; i < ROCKET_UNLOCKS.length; i++) {
+      const r = ROCKET_UNLOCKS[i];
+      const unlocked = isRocketUnlocked(r.id);
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "hangar-card btn";
+      card.dataset.rocketId = r.id;
+      card.setAttribute("data-testid", "hangar-rocket-" + r.id);
+      if (r.id === selected) card.classList.add("hangar-card--selected");
+      if (!unlocked) card.classList.add("hangar-card--locked");
+      const prog =
+        r.bossOnly || r.starsRequired <= 0
+          ? ""
+          : Math.min(total, r.starsRequired) + " / " + r.starsRequired + " stars";
+      const note = r.bossOnly ? r.lockNote : unlocked ? "Unlocked!" : prog;
+      card.innerHTML =
+        '<span class="hangar-card__preview" data-rocket-preview="' +
+        r.id +
+        '"></span><span class="hangar-card__name">' +
+        r.name +
+        "</span><span class=\"hangar-card__prog\">" +
+        note +
+        "</span>";
+      if (unlocked) {
+        card.addEventListener("click", function () {
+          selectRocket(r.id);
+          rebuildHangar();
+        });
+      }
+      hangarList.appendChild(card);
+    }
+    drawHangarPreviews();
+  }
+
+  function drawHangarPreviews() {
+    if (!hangarList) return;
+    const nodes = hangarList.querySelectorAll("[data-rocket-preview]");
+    for (let i = 0; i < nodes.length; i++) {
+      const id = nodes[i].getAttribute("data-rocket-preview");
+      const c = document.createElement("canvas");
+      c.width = 80;
+      c.height = 100;
+      c.className = "hangar-card__canvas";
+      const cx = c.getContext("2d");
+      drawRocketPreview(cx, id, 40, 52);
+      nodes[i].innerHTML = "";
+      nodes[i].appendChild(c);
+    }
   }
 
   function rebuildPlanetPicker() {
@@ -587,6 +877,7 @@
 
   function launchFromRoute(index) {
     hideOverlay(planetPicker);
+    if (hangarOverlay) hideOverlay(hangarOverlay);
     hideOverlay(startOverlay);
     hideOverlay(pauseOverlay);
     hideOverlay(helpOverlay);
@@ -743,6 +1034,7 @@
     const pts = Math.round(CONFIG.STAR_POINTS * mult);
     game.score += pts;
     game.starsCollected += 1;
+    addLifetimeStar();
     addStarSparkles(pick.x, pick.y);
     playStarCollect(game.combo);
     updateHud();
@@ -760,7 +1052,21 @@
   }
 
   function canTakeDamage() {
-    return phase === "running" && game.invuln <= 0;
+    return phase === "running" && game.invuln <= 0 && game.fx.bubble <= 0;
+  }
+
+  function smashJunk(o, i) {
+    game.obstacles.splice(i, 1);
+    for (let k = 0; k < 6; k++) {
+      game.sparkles.push({
+        x: o.x,
+        y: o.y,
+        vx: randRange(-160, 160),
+        vy: randRange(-120, 80),
+        life: randRange(0.2, 0.45),
+      });
+    }
+    tone(280, 0.06, "square", 0.04);
   }
 
   function applyHit(spec) {
@@ -854,6 +1160,9 @@
     game.distance = 0;
     game.scrollSpeed = next.scrollSpeed;
     game.spawnTimer = 0.3;
+    game.powerUpsThisLevel = 0;
+    game.powerSpawnTimer = randRange(6, 14);
+    game.powerBubble = null;
     game.obstacles.length = 0;
     game.planetY = -320;
     distancePlanet.textContent = next.toEmoji;
@@ -936,8 +1245,9 @@
     if (route.twist === "spinJunk") routeSpeed *= 1.06;
     if (route.twist === "finalRun") routeSpeed *= 1.1;
     game.scrollSpeed = routeSpeed * (1 + game.distance / route.distance) * 0.35 + routeSpeed * 0.65;
-    game.scroll += game.scrollSpeed * dt * accel;
-    game.distance += game.scrollSpeed * dt * accel;
+    const speedMult = game.fx.speed > 0 ? CONFIG.SPEED_BOOST_MULT : 1;
+    game.scroll += game.scrollSpeed * dt * accel * speedMult;
+    game.distance += game.scrollSpeed * dt * accel * speedMult;
 
     if (game.distance >= route.distance) {
       game.distance = route.distance;
@@ -982,11 +1292,32 @@
       game.starSpawnTimer = randRange(CONFIG.STAR_SPAWN_EVERY[0], CONFIG.STAR_SPAWN_EVERY[1]);
     }
 
+    game.powerSpawnTimer -= dt;
+    if (game.powerSpawnTimer <= 0 && phase === "running") {
+      spawnPowerBubble();
+      game.powerSpawnTimer = randRange(CONFIG.POWER_SPAWN_EVERY[0], CONFIG.POWER_SPAWN_EVERY[1]);
+    }
+
+    if (game.fx.bubble > 0) game.fx.bubble = Math.max(0, game.fx.bubble - dt);
+    if (game.fx.speed > 0) game.fx.speed = Math.max(0, game.fx.speed - dt);
+    if (game.fx.magnet > 0) game.fx.magnet = Math.max(0, game.fx.magnet - dt);
+    updateFxHud();
+
     const collectR = CONFIG.STAR_RADIUS + CONFIG.ROCKET_W * 0.34;
     for (let i = game.pickups.length - 1; i >= 0; i--) {
       const p = game.pickups[i];
       p.y += (p.vy + game.scrollSpeed * 0.18) * dt;
       p.pulse += dt * 5;
+      if (game.fx.magnet > 0) {
+        const dxm = game.rocket.x - p.x;
+        const dym = game.rocket.y - p.y;
+        const dist = Math.sqrt(dxm * dxm + dym * dym);
+        if (dist < CONFIG.MAGNET_RADIUS && dist > 4) {
+          const pull = CONFIG.MAGNET_PULL * dt * (1 - dist / CONFIG.MAGNET_RADIUS);
+          p.x += (dxm / dist) * pull;
+          p.y += (dym / dist) * pull * 0.85;
+        }
+      }
       const dx = p.x - game.rocket.x;
       const dy = p.y - game.rocket.y;
       if (dx * dx + dy * dy < collectR * collectR) {
@@ -1027,6 +1358,21 @@
       }
     }
 
+    if (game.powerBubble) {
+      const pb = game.powerBubble;
+      pb.y += (pb.vy + game.scrollSpeed * 0.14) * dt;
+      pb.pulse += dt * 4.5;
+      const dx = pb.x - game.rocket.x;
+      const dy = pb.y - game.rocket.y;
+      const pr = CONFIG.POWER_RADIUS + CONFIG.ROCKET_W * 0.3;
+      if (dx * dx + dy * dy < pr * pr) {
+        applyPowerUp(pb.type);
+        game.powerBubble = null;
+      } else if (pb.y > CONFIG.WORLD_H + 90) {
+        game.powerBubble = null;
+      }
+    }
+
     for (let i = game.sparkles.length - 1; i >= 0; i--) {
       const sp = game.sparkles[i];
       sp.life -= dt;
@@ -1057,6 +1403,10 @@
           CONFIG.ROCKET_PADDING
         )
       ) {
+        if (game.fx.speed > 0 && o.type === "junk") {
+          smashJunk(o, i);
+          continue;
+        }
         applyHit(spec);
         game.obstacles.splice(i, 1);
         continue;
@@ -1081,80 +1431,200 @@
     updateHud();
   }
 
-  function drawRocket(x, y, flash, flameScale) {
+  function rocketPalette(id) {
+    if (id === "comet")
+      return {
+        fin: "#1a4a8a",
+        body: "#2ce8f0",
+        stripe: "#ffffff",
+        nose: "#5ef0ff",
+        window: "#e8ffff",
+        flameA: "#fff9c4",
+        flameB: "#29b6f6",
+      };
+    if (id === "nebula")
+      return {
+        fin: "#c2185b",
+        body: "#7e57c2",
+        stripe: "#f8bbd0",
+        nose: "#9575cd",
+        window: "#ffe082",
+        flameA: "#f8bbd0",
+        flameB: "#9c27b0",
+      };
+    if (id === "streak")
+      return {
+        fin: "#1b5e20",
+        body: "#76ff03",
+        stripe: "#ffff00",
+        nose: "#aed581",
+        window: "#e8f5e9",
+        flameA: "#ffff8d",
+        flameB: "#f9a825",
+      };
+    if (id === "golden")
+      return {
+        fin: "#b8860b",
+        body: "#ffd54f",
+        stripe: "#fff8e1",
+        nose: "#ffca28",
+        window: "#fffde7",
+        flameA: "#fff9c4",
+        flameB: "#ffb300",
+      };
+    return {
+      fin: "#e85a10",
+      body: "#ff7a22",
+      stripe: "#d91f1f",
+      nose: "#ff6b1a",
+      window: "#9edfff",
+      flameA: "#fff4a8",
+      flameB: "#ff9f1c",
+    };
+  }
+
+  function paintRocketSkin(targetCtx, skinId, x, y, flash, flameScale) {
     flameScale = flameScale || 1;
+    if (game.fx.speed > 0) flameScale *= 1.75;
+    const pal = rocketPalette(skinId);
     const w = CONFIG.ROCKET_W;
     const h = CONFIG.ROCKET_H;
     const flicker = Math.sin(performance.now() / 70) * 4;
+    const finStyle = skinId === "streak" ? "sharp" : skinId === "nebula" ? "round" : "classic";
 
-    ctx.save();
-    ctx.translate(x, y);
-    if (game.shake > 0) ctx.translate((Math.random() - 0.5) * 8 * game.shake, (Math.random() - 0.5) * 6 * game.shake);
-    if (flash) ctx.globalAlpha = 0.55 + 0.45 * Math.sin(performance.now() / 40);
+    targetCtx.save();
+    targetCtx.translate(x, y);
+    if (targetCtx === ctx && game.shake > 0)
+      targetCtx.translate((Math.random() - 0.5) * 8 * game.shake, (Math.random() - 0.5) * 6 * game.shake);
+    if (flash) targetCtx.globalAlpha = 0.55 + 0.45 * Math.sin(performance.now() / 40);
 
-    // Side fins
-    ctx.fillStyle = "#e85a10";
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.42, h * 0.18);
-    ctx.lineTo(-w * 0.78, h * 0.48);
-    ctx.lineTo(-w * 0.34, h * 0.42);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(w * 0.42, h * 0.18);
-    ctx.lineTo(w * 0.78, h * 0.48);
-    ctx.lineTo(w * 0.34, h * 0.42);
-    ctx.closePath();
-    ctx.fill();
+    targetCtx.fillStyle = pal.fin;
+    if (finStyle === "sharp") {
+      targetCtx.beginPath();
+      targetCtx.moveTo(-w * 0.38, h * 0.15);
+      targetCtx.lineTo(-w * 0.85, h * 0.55);
+      targetCtx.lineTo(-w * 0.3, h * 0.38);
+      targetCtx.closePath();
+      targetCtx.fill();
+      targetCtx.beginPath();
+      targetCtx.moveTo(w * 0.38, h * 0.15);
+      targetCtx.lineTo(w * 0.85, h * 0.55);
+      targetCtx.lineTo(w * 0.3, h * 0.38);
+      targetCtx.closePath();
+      targetCtx.fill();
+    } else if (finStyle === "round") {
+      targetCtx.beginPath();
+      targetCtx.ellipse(-w * 0.55, h * 0.35, w * 0.22, h * 0.2, 0.4, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.beginPath();
+      targetCtx.ellipse(w * 0.55, h * 0.35, w * 0.22, h * 0.2, -0.4, 0, Math.PI * 2);
+      targetCtx.fill();
+    } else {
+      targetCtx.beginPath();
+      targetCtx.moveTo(-w * 0.42, h * 0.18);
+      targetCtx.lineTo(-w * 0.78, h * 0.48);
+      targetCtx.lineTo(-w * 0.34, h * 0.42);
+      targetCtx.closePath();
+      targetCtx.fill();
+      targetCtx.beginPath();
+      targetCtx.moveTo(w * 0.42, h * 0.18);
+      targetCtx.lineTo(w * 0.78, h * 0.48);
+      targetCtx.lineTo(w * 0.34, h * 0.42);
+      targetCtx.closePath();
+      targetCtx.fill();
+    }
 
-    // Orange body
-    ctx.fillStyle = "#ff7a22";
-    ctx.fillRect(-w * 0.32, -h * 0.46, w * 0.64, h * 0.92);
-
-    // Bold red stripes
-    ctx.fillStyle = "#d91f1f";
+    targetCtx.fillStyle = pal.body;
+    targetCtx.fillRect(-w * 0.32, -h * 0.46, w * 0.64, h * 0.92);
+    targetCtx.fillStyle = pal.stripe;
     const stripeW = w * 0.12;
-    ctx.fillRect(-stripeW / 2, -h * 0.28, stripeW, h * 0.62);
-    ctx.fillRect(-w * 0.28, -h * 0.1, stripeW, h * 0.42);
-    ctx.fillRect(w * 0.28 - stripeW, -h * 0.1, stripeW, h * 0.42);
+    targetCtx.fillRect(-stripeW / 2, -h * 0.28, stripeW, h * 0.62);
 
-    // Nose cone
-    ctx.fillStyle = "#ff6b1a";
-    ctx.beginPath();
-    ctx.moveTo(0, -h * 0.56);
-    ctx.lineTo(w * 0.32, -h * 0.32);
-    ctx.lineTo(-w * 0.32, -h * 0.32);
-    ctx.closePath();
-    ctx.fill();
+    targetCtx.fillStyle = pal.nose;
+    targetCtx.beginPath();
+    targetCtx.moveTo(0, -h * 0.56);
+    targetCtx.lineTo(w * 0.32, -h * 0.32);
+    targetCtx.lineTo(-w * 0.32, -h * 0.32);
+    targetCtx.closePath();
+    targetCtx.fill();
 
-    // Window
-    ctx.fillStyle = "#9edfff";
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.ellipse(0, -h * 0.12, w * 0.18, h * 0.14, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    targetCtx.fillStyle = pal.window;
+    targetCtx.strokeStyle = "#ffffff";
+    targetCtx.lineWidth = 2.5;
+    targetCtx.beginPath();
+    targetCtx.ellipse(0, -h * 0.12, w * 0.18, h * 0.14, 0, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.stroke();
 
-    // Flame
     const flameH = (20 + flicker) * flameScale;
-    const grad = ctx.createLinearGradient(0, h * 0.42, 0, h * 0.42 + flameH);
-    grad.addColorStop(0, "#ffe566");
-    grad.addColorStop(0.45, "#ff9f1c");
-    grad.addColorStop(1, "rgba(255, 77, 0, 0.1)");
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.22, h * 0.42);
-    ctx.quadraticCurveTo(0, h * 0.42 + flameH, w * 0.22, h * 0.42);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "#fff4a8";
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.1, h * 0.42);
-    ctx.quadraticCurveTo(0, h * 0.42 + flameH * 0.65, w * 0.1, h * 0.42);
-    ctx.closePath();
-    ctx.fill();
+    const grad = targetCtx.createLinearGradient(0, h * 0.42, 0, h * 0.42 + flameH);
+    grad.addColorStop(0, pal.flameA);
+    grad.addColorStop(0.45, pal.flameB);
+    grad.addColorStop(1, "rgba(255, 77, 0, 0.08)");
+    targetCtx.fillStyle = grad;
+    targetCtx.beginPath();
+    targetCtx.moveTo(-w * 0.22, h * 0.42);
+    targetCtx.quadraticCurveTo(0, h * 0.42 + flameH, w * 0.22, h * 0.42);
+    targetCtx.closePath();
+    targetCtx.fill();
 
+    targetCtx.restore();
+  }
+
+  function drawRocketPreview(targetCtx, skinId, x, y) {
+    const scale = 0.55;
+    targetCtx.save();
+    targetCtx.translate(x, y);
+    targetCtx.scale(scale, scale);
+    paintRocketSkin(targetCtx, skinId, 0, 0, false, 1.2);
+    targetCtx.restore();
+  }
+
+  function drawRocket(x, y, flash, flameScale) {
+    const skin = game.selectedRocket || "blaze";
+    if (game.fx.bubble > 0) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(160, 220, 255, 0.85)";
+      ctx.fillStyle = "rgba(120, 200, 255, 0.12)";
+      ctx.lineWidth = 4;
+      const pulse = 1 + Math.sin(performance.now() / 120) * 0.04;
+      ctx.beginPath();
+      ctx.ellipse(x, y, CONFIG.ROCKET_W * 0.72 * pulse, CONFIG.ROCKET_H * 0.62 * pulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    paintRocketSkin(ctx, skin, x, y, flash, flameScale);
+  }
+
+  function drawPowerBubble(pb) {
+    const spec = POWERUP_TYPES[pb.type];
+    if (!spec) return;
+    const r = CONFIG.POWER_RADIUS;
+    const pulse = 1 + Math.sin(pb.pulse) * 0.07;
+    ctx.save();
+    ctx.translate(pb.x, pb.y);
+    ctx.scale(pulse, pulse);
+    const g = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.9);
+    g.addColorStop(0, spec.bubble[0]);
+    g.addColorStop(0.55, spec.bubble[1]);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.9)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.font = "22px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(spec.icon, 0, -2);
+    ctx.font = "bold 11px sans-serif";
+    ctx.fillStyle = "#0a1840";
+    ctx.fillText(spec.label.split(" ")[0], 0, r * 0.55);
     ctx.restore();
   }
 
@@ -1435,6 +1905,8 @@
       drawHeartPickup(game.heartPickup.x, game.heartPickup.y, game.heartPickup.pulse);
     }
 
+    if (game.powerBubble) drawPowerBubble(game.powerBubble);
+
     for (let i = 0; i < game.obstacles.length; i++) {
       const o = game.obstacles[i];
       const oy = o.y;
@@ -1448,6 +1920,16 @@
     const flash = game.invuln > 0 && game.hitFlash > 0;
     const flameScale = phase === "dash" ? 2.4 : 1;
     drawRocket(game.rocket.x, game.rocket.y, flash, flameScale);
+  }
+
+  function openHangar() {
+    rebuildHangar();
+    if (hangarStarTotal) hangarStarTotal.textContent = loadTotalStars() + " ⭐ collected (all games)";
+    showOverlay(hangarOverlay);
+  }
+
+  function closeHangarOverlay() {
+    hideOverlay(hangarOverlay);
   }
 
   let lastTime = 0;
@@ -1550,6 +2032,17 @@
   if (closePlanetPicker) {
     closePlanetPicker.addEventListener("click", function () {
       hideOverlay(planetPicker);
+    });
+  }
+  if (hangarButton) {
+    hangarButton.addEventListener("click", function () {
+      resumeAudio();
+      openHangar();
+    });
+  }
+  if (closeHangar) {
+    closeHangar.addEventListener("click", function () {
+      closeHangarOverlay();
     });
   }
   document.getElementById("resumeButton").addEventListener("click", function () {
@@ -1783,8 +2276,79 @@
     canTakeDamage: function () {
       return canTakeDamage();
     },
+    getTotalStars: function () {
+      return loadTotalStars();
+    },
+    setTotalStars: function (n) {
+      if (!E2E_MODE) return;
+      saveTotalStars(n);
+    },
+    getFx: function () {
+      return { bubble: game.fx.bubble, speed: game.fx.speed, magnet: game.fx.magnet };
+    },
+    getPowerBubble: function () {
+      return game.powerBubble ? { type: game.powerBubble.type, x: game.powerBubble.x, y: game.powerBubble.y } : null;
+    },
+    spawnPowerForTest: function (type) {
+      if (!E2E_MODE) return false;
+      game.powerBubble = {
+        type: type || "repair",
+        x: game.rocket.x,
+        y: game.rocket.y - 80,
+        vy: 40,
+        pulse: 0,
+      };
+      return true;
+    },
+    grantPowerForTest: function (type) {
+      if (!E2E_MODE) return false;
+      applyPowerUp(type);
+      return true;
+    },
+    clearFxForTest: function () {
+      if (!E2E_MODE) return;
+      game.fx.bubble = 0;
+      game.fx.speed = 0;
+      game.fx.magnet = 0;
+      updateFxHud();
+    },
+    getHangar: function () {
+      return {
+        selected: loadHangar().selected,
+        totalStars: loadTotalStars(),
+        unlocked: ROCKET_UNLOCKS.filter(function (r) {
+          return isRocketUnlocked(r.id);
+        }).map(function (r) {
+          return r.id;
+        }),
+      };
+    },
+    selectRocketForTest: function (id) {
+      if (!E2E_MODE) return false;
+      return selectRocket(id);
+    },
+    getSelectedRocket: function () {
+      return game.selectedRocket;
+    },
+    spawnObstacleForTest: function (type) {
+      if (!E2E_MODE) return false;
+      const obs = spawnObstacle(type || "junk", { y: game.rocket.y + 8, x: game.rocket.x, vyBoost: -40 });
+      return !!obs;
+    },
+    spawnStarForTest: function () {
+      if (!E2E_MODE) return false;
+      game.pickups.push({
+        x: game.rocket.x + 100,
+        y: game.rocket.y - 30,
+        vy: 60,
+        pulse: 0,
+      });
+      return true;
+    },
   };
 
+  game.selectedRocket = loadHangar().selected;
+  if (!isRocketUnlocked(game.selectedRocket)) saveHangar("blaze");
   configureStartCard();
   resetLevelRun(false);
   renderSoundButton();

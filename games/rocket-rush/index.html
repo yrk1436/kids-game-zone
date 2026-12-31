@@ -65,6 +65,7 @@
       </div>
       <span class="shield-row__label" id="shieldLabel">Shield 100%</span>
     </div>
+    <div class="power-fx-hud is-hidden" id="powerFxHud" data-testid="power-fx-hud" aria-live="polite"></div>
 
     <div class="play-shell" id="playShell">
       <div class="distance-rail" aria-hidden="true">
@@ -109,6 +110,9 @@
                 data-testid="planet-picker-button"
               >
                 Choose Planet 🪐
+              </button>
+              <button class="btn btn--orange overlay__btn" id="hangarButton" type="button" data-testid="hangar-button">
+                Hangar 🚀
               </button>
               <button
                 class="btn btn--blue overlay__btn is-hidden"
@@ -184,6 +188,17 @@
             <p class="overlay__text">You used all 3 lives. Let's launch again from here.</p>
             <button class="btn btn--green overlay__btn" id="retryPlanetButton" type="button" data-testid="retry-planet-button">
               Relaunch 🚀
+            </button>
+          </div>
+        </div>
+
+        <div class="overlay is-hidden" id="hangarOverlay" data-testid="hangar-overlay">
+          <div class="overlay__card overlay__card--picker">
+            <h2 class="overlay__title">Rocket Hangar</h2>
+            <p class="overlay__text" id="hangarStarTotal">0 ⭐ collected (all games)</p>
+            <div class="hangar-grid" id="hangarList"></div>
+            <button class="btn btn--purple overlay__btn" id="closeHangar" type="button" data-testid="close-hangar">
+              Back
             </button>
           </div>
         </div>
