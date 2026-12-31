@@ -29,21 +29,48 @@
     DASH_SECONDS: 1.65,
 
     STAR_RADIUS: 20,
-    STAR_POINTS: 15,
+    STAR_POINTS: 45,
     STAR_COMBO_WINDOW: 1.2,
-    STAR_SPAWN_EVERY: [0.75, 1.45],
+    STAR_SPAWN_EVERY: [2.3, 4.5],
+
+    HEART_RADIUS: 22,
+    HEART_HEAL: 40,
+    HEART_LOW_SHIELD: 0.3,
+    HEART_COOLDOWN: 20,
 
     STORAGE_SOUND: "badri.rocket-rush.sound",
     STORAGE_HOWTO: "badri.rocket-rush.howto",
+    STORAGE_PROGRESS: "badri.rocket-rush.progress",
   };
 
   const OBSTACLE_TYPES = {
-    junk: { id: "junk", baseDamage: 5, w: 30, h: 26, emoji: "🛰️", spin: 2.5 },
+    junk: { id: "junk", baseDamage: 5, w: 30, h: 26, spin: 0, drift: 55 },
     meteorSmall: { id: "meteorSmall", baseDamage: 10, w: 34, h: 34, emoji: "☄️", spin: 3 },
     meteorMed: { id: "meteorMed", baseDamage: 20, w: 50, h: 50, emoji: "🌑", spin: 2 },
     satellite: { id: "satellite", baseDamage: 15, w: 54, h: 28, emoji: "📡", spin: 1, drift: 90 },
     asteroidBig: { id: "asteroidBig", baseDamage: 35, w: 96, h: 96, emoji: "🪨", spin: 0.8 },
+    meteorStreak: { id: "meteorStreak", baseDamage: 8, w: 16, h: 42, emoji: "☄️", spin: 10, streak: true },
+    ringIce: { id: "ringIce", baseDamage: 18, w: 46, h: 28, emoji: "🧊", spin: 1.4 },
   };
+
+  /** Starting planet per route index (for continue / planet picker). */
+  const PLANET_STARTS = [
+    { name: "Earth", emoji: "🌍", icon: "earth" },
+    { name: "Moon", emoji: "🌙", icon: "moon" },
+    { name: "Mars", emoji: "🔴", icon: "mars" },
+    { name: "Jupiter", emoji: "🟠", icon: "jupiter" },
+    { name: "Saturn", emoji: "🪐", icon: "saturn" },
+    { name: "Uranus", emoji: "🩵", icon: "uranus" },
+    { name: "Neptune", emoji: "🔵", icon: "neptune" },
+    { name: "Pluto", emoji: "❄️", icon: "pluto" },
+  ];
+
+  function planetBadge(iconKey) {
+    const p = PLANET_STARTS.find(function (x) {
+      return x.icon === iconKey;
+    });
+    return p ? p.emoji : "🪐";
+  }
 
   /** @type {Array<object>} */
   const ROUTES = [
@@ -53,11 +80,13 @@
       to: "Moon",
       fromEmoji: "🌍",
       toEmoji: "🌙",
+      toPlanet: "moon",
       welcome: "Welcome to the Moon!",
       distance: 5200,
       scrollSpeed: 195,
       spawnEvery: [0.62, 1.12],
       pool: ["junk", "junk", "meteorSmall", "meteorSmall"],
+      twist: null,
     },
     {
       level: 2,
@@ -65,23 +94,83 @@
       to: "Mars",
       fromEmoji: "🌙",
       toEmoji: "🔴",
+      toPlanet: "mars",
       welcome: "Welcome to Mars!",
       distance: 5800,
       scrollSpeed: 230,
       spawnEvery: [0.45, 0.9],
       pool: ["junk", "meteorSmall", "meteorSmall", "meteorMed", "satellite"],
+      twist: null,
     },
     {
       level: 3,
       from: "Mars",
       to: "Jupiter",
       fromEmoji: "🔴",
-      toEmoji: "🪐",
+      toEmoji: "🟠",
+      toPlanet: "jupiter",
       welcome: "Welcome to Jupiter!",
       distance: 6400,
       scrollSpeed: 265,
       spawnEvery: [0.38, 0.78],
       pool: ["meteorMed", "meteorMed", "satellite", "asteroidBig", "asteroidBig"],
+      twist: null,
+    },
+    {
+      level: 4,
+      from: "Jupiter",
+      to: "Saturn",
+      fromEmoji: "🪐",
+      toEmoji: "🪐",
+      toPlanet: "saturn",
+      welcome: "Welcome to Saturn!",
+      distance: 7000,
+      scrollSpeed: 295,
+      spawnEvery: [0.36, 0.7],
+      pool: ["meteorSmall", "meteorMed", "satellite"],
+      twist: "meteorShower",
+    },
+    {
+      level: 5,
+      from: "Saturn",
+      to: "Uranus",
+      fromEmoji: "🪐",
+      toEmoji: "🩵",
+      toPlanet: "uranus",
+      welcome: "Welcome to Uranus!",
+      distance: 7600,
+      scrollSpeed: 318,
+      spawnEvery: [0.3, 0.62],
+      pool: ["ringIce", "satellite", "satellite"],
+      twist: "ringGap",
+    },
+    {
+      level: 6,
+      from: "Uranus",
+      to: "Neptune",
+      fromEmoji: "🩵",
+      toEmoji: "🔵",
+      toPlanet: "neptune",
+      welcome: "Welcome to Neptune!",
+      distance: 8200,
+      scrollSpeed: 342,
+      spawnEvery: [0.27, 0.55],
+      pool: ["junk", "junk", "meteorMed", "satellite", "meteorSmall"],
+      twist: "spinJunk",
+    },
+    {
+      level: 7,
+      from: "Neptune",
+      to: "Pluto",
+      fromEmoji: "🔵",
+      toEmoji: "❄️",
+      toPlanet: "pluto",
+      welcome: "Welcome to Pluto!",
+      distance: 8800,
+      scrollSpeed: 372,
+      spawnEvery: [0.24, 0.48],
+      pool: ["meteorMed", "asteroidBig", "satellite", "junk", "meteorSmall"],
+      twist: "finalRun",
     },
   ];
 
@@ -132,6 +221,11 @@
   const startHowto = document.getElementById("startHowto");
   const startBrief = document.getElementById("startBrief");
   const startHelpButton = document.getElementById("startHelpButton");
+  const continueButton = document.getElementById("continueButton");
+  const planetPickerButton = document.getElementById("planetPickerButton");
+  const planetPicker = document.getElementById("planetPicker");
+  const planetPickerList = document.getElementById("planetPickerList");
+  const closePlanetPicker = document.getElementById("closePlanetPicker");
 
   /** @type {"ready"|"running"|"paused"|"help"|"dash"|"landing"|"livesReset"|"complete"} */
   let phase = "ready";
@@ -168,6 +262,10 @@
     dashDuration: CONFIG.DASH_SECONDS,
     dashCount: 0,
     lastLevelLandAt: 0,
+    wavePhase: "idle",
+    waveTimer: 0,
+    showerCooldown: 2.5,
+    warnFlash: 0,
 
     rocket: {
       x: CONFIG.WORLD_W / 2,
@@ -177,6 +275,8 @@
 
     obstacles: [],
     pickups: [],
+    heartPickup: null,
+    heartCooldown: 4,
     sparkles: [],
     bgStars: [],
     planetY: -280,
@@ -233,13 +333,15 @@
       !pauseOverlay.classList.contains("is-hidden") ||
       !helpOverlay.classList.contains("is-hidden") ||
       !livesResetOverlay.classList.contains("is-hidden") ||
-      !endOverlay.classList.contains("is-hidden")
+      !endOverlay.classList.contains("is-hidden") ||
+      (planetPicker && !planetPicker.classList.contains("is-hidden"))
     );
   }
 
   function speedFactor() {
     const base = ROUTES[0].scrollSpeed;
-    const t = clamp((game.scrollSpeed - base) / (ROUTES[2].scrollSpeed - base), 0, 1);
+    const top = ROUTES[ROUTES.length - 1].scrollSpeed;
+    const t = clamp((game.scrollSpeed - base) / (top - base), 0, 1);
     return lerp(CONFIG.SPEED_FACTOR_MIN, CONFIG.SPEED_FACTOR_MAX, t);
   }
 
@@ -272,6 +374,8 @@
     game.dashT = 0;
     game.obstacles.length = 0;
     game.pickups.length = 0;
+    game.heartPickup = null;
+    game.heartCooldown = 4;
     game.sparkles.length = 0;
     game.planetY = -320;
     game.landingT = 0;
@@ -286,6 +390,7 @@
     game.rocket.y = CONFIG.ROCKET_Y;
     game.rocket.vx = 0;
     resetBgStars();
+    resetTwistState();
     updateHud();
   }
 
@@ -293,23 +398,36 @@
     game.routeIndex = clamp(index, 0, ROUTES.length - 1);
     resetLevelRun(true);
     const route = getRoute();
-    distancePlanet.textContent = route.toEmoji;
+    distancePlanet.textContent = planetBadge(route.toPlanet) || route.toEmoji;
     routeValue.textContent = String(route.level);
     hideOverlay(endOverlay);
     hideOverlay(livesResetOverlay);
     showLevelMessage(route.fromEmoji + " → " + route.toEmoji + " — Go!", true);
+    primeRouteTwist(getRoute());
+  }
+
+  function primeRouteTwist(route) {
+    if (!route || !route.twist) return;
+    if (route.twist === "ringGap") {
+      spawnRingGapRow();
+      game.spawnTimer = Math.min(game.spawnTimer, 0.25);
+    }
+    if (route.twist === "meteorShower") {
+      game.showerCooldown = Math.min(game.showerCooldown, 2.2);
+    }
   }
 
   function startRun() {
-    hideOverlay(startOverlay);
-    hideOverlay(pauseOverlay);
-    hideOverlay(helpOverlay);
-    hideOverlay(livesResetOverlay);
-    hideOverlay(endOverlay);
-    markHowtoSeen();
-    beginRoute(game.routeIndex);
-    phase = "running";
-    pauseReason = "";
+    launchFromRoute(0);
+  }
+
+  function continueRun() {
+    const prog = loadProgress();
+    const idx =
+      prog.destinationsUnlocked >= ROUTES.length
+        ? ROUTES.length - 1
+        : clamp(prog.continueRoute, 1, ROUTES.length - 1);
+    launchFromRoute(idx);
   }
 
   function pauseRun(reason) {
@@ -376,6 +494,45 @@
     startHelpButton.classList.add("is-hidden");
   }
 
+  function loadProgress() {
+    try {
+      const raw = window.localStorage.getItem(CONFIG.STORAGE_PROGRESS);
+      if (!raw) return { destinationsUnlocked: 0, continueRoute: 0 };
+      const data = JSON.parse(raw);
+      const dest = clamp(Number(data.destinationsUnlocked) || 0, 0, ROUTES.length);
+      const cont = clamp(Number(data.continueRoute) || dest, 0, ROUTES.length - 1);
+      return { destinationsUnlocked: dest, continueRoute: cont };
+    } catch (e) {
+      return { destinationsUnlocked: 0, continueRoute: 0 };
+    }
+  }
+
+  function saveProgress(destinationsUnlocked, continueRoute) {
+    try {
+      window.localStorage.setItem(
+        CONFIG.STORAGE_PROGRESS,
+        JSON.stringify({
+          destinationsUnlocked: destinationsUnlocked,
+          continueRoute: continueRoute,
+        })
+      );
+    } catch (e) {}
+  }
+
+  function recordRouteComplete(routeIndex) {
+    const cur = loadProgress();
+    const dest = Math.max(cur.destinationsUnlocked, routeIndex + 1);
+    const continueRoute = routeIndex >= ROUTES.length - 1 ? ROUTES.length - 1 : routeIndex + 1;
+    saveProgress(dest, Math.max(cur.continueRoute, continueRoute));
+  }
+
+  function resetTwistState() {
+    game.wavePhase = "idle";
+    game.waveTimer = 0;
+    game.showerCooldown = randRange(2.8, 5.2);
+    game.warnFlash = 0;
+  }
+
   function configureStartCard() {
     if (loadHowtoSeen()) {
       startHowto.classList.add("is-hidden");
@@ -386,6 +543,59 @@
       startBrief.classList.add("is-hidden");
       startHelpButton.classList.remove("is-hidden");
     }
+    const prog = loadProgress();
+    if (continueButton) {
+      if (prog.continueRoute > 0 && prog.continueRoute < ROUTES.length) {
+        const p = PLANET_STARTS[prog.continueRoute];
+        continueButton.textContent = "Continue from " + p.emoji + " " + p.name;
+        continueButton.classList.remove("is-hidden");
+      } else if (prog.destinationsUnlocked >= ROUTES.length) {
+        const p = PLANET_STARTS[ROUTES.length - 1];
+        continueButton.textContent = "Continue from " + p.emoji + " " + p.name;
+        continueButton.classList.remove("is-hidden");
+      } else {
+        continueButton.classList.add("is-hidden");
+      }
+    }
+    if (planetPickerButton) {
+      planetPickerButton.classList.toggle("is-hidden", prog.destinationsUnlocked < 1);
+    }
+    rebuildPlanetPicker();
+  }
+
+  function rebuildPlanetPicker() {
+    if (!planetPickerList) return;
+    planetPickerList.innerHTML = "";
+    const prog = loadProgress();
+    const maxReplay = Math.min(prog.destinationsUnlocked, ROUTES.length - 1);
+    for (let i = 0; i <= maxReplay; i++) {
+      const p = PLANET_STARTS[i];
+      const route = ROUTES[i];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn--blue planet-picker__btn";
+      btn.dataset.routeIndex = String(i);
+      btn.setAttribute("data-testid", "planet-pick-" + i);
+      btn.textContent = p.emoji + " " + p.name + " → " + route.to;
+      btn.addEventListener("click", function () {
+        resumeAudio();
+        launchFromRoute(i);
+      });
+      planetPickerList.appendChild(btn);
+    }
+  }
+
+  function launchFromRoute(index) {
+    hideOverlay(planetPicker);
+    hideOverlay(startOverlay);
+    hideOverlay(pauseOverlay);
+    hideOverlay(helpOverlay);
+    hideOverlay(livesResetOverlay);
+    hideOverlay(endOverlay);
+    markHowtoSeen();
+    beginRoute(index);
+    phase = "running";
+    pauseReason = "";
   }
 
   function updateHud() {
@@ -404,7 +614,7 @@
     for (let i = 0; i < CONFIG.MAX_LIVES; i++) hearts.push(i < game.lives ? "❤️" : "🖤");
     livesValue.textContent = hearts.join("");
     routeValue.textContent = String(route.level);
-    distancePlanet.textContent = route.toEmoji;
+    distancePlanet.textContent = planetBadge(route.toPlanet) || route.toEmoji;
     if (starValue) starValue.textContent = String(game.starsCollected);
     if (scoreValue) scoreValue.textContent = String(game.score);
   }
@@ -423,25 +633,82 @@
     levelToast.classList.add("is-hidden");
   }
 
-  function spawnObstacle(forceType) {
+  function spawnObstacle(forceType, opts) {
+    opts = opts || {};
     const route = getRoute();
     const typeId = forceType || pick(route.pool);
     const spec = OBSTACLE_TYPES[typeId];
     if (!spec) return null;
     const margin = 30;
+    let spin = spec.spin ? spec.spin * (Math.random() > 0.5 ? 1 : -1) : 0;
     const obs = {
       type: typeId,
-      x: randRange(margin + spec.w / 2, worldW() - margin - spec.w / 2),
-      y: -spec.h - randRange(10, 80),
-      vy: randRange(120, 200) + game.scrollSpeed * 0.28,
+      x: opts.x != null ? opts.x : randRange(margin + spec.w / 2, worldW() - margin - spec.w / 2),
+      y: opts.y != null ? opts.y : -spec.h - randRange(10, 80),
+      vy: randRange(120, 200) + game.scrollSpeed * 0.28 + (opts.vyBoost || 0),
       angle: Math.random() * Math.PI * 2,
-      spin: spec.spin * (Math.random() > 0.5 ? 1 : -1),
+      spin: spin,
       drift: spec.drift ? (Math.random() > 0.5 ? 1 : -1) * spec.drift : 0,
       w: spec.w,
       h: spec.h,
+      streak: !!spec.streak,
     };
+    if (spec.streak) {
+      obs.vy += 160 + game.scrollSpeed * 0.35;
+    }
     game.obstacles.push(obs);
     return obs;
+  }
+
+  function spawnRingGapRow() {
+    const spec = OBSTACLE_TYPES.ringIce;
+    const gapW = worldW() * 0.36;
+    const gapCenter = worldW() / 2 + randRange(-worldW() * 0.08, worldW() * 0.08);
+    const y = -spec.h - randRange(20, 60);
+    const leftX = gapCenter - gapW / 2 - spec.w * 0.55;
+    const rightX = gapCenter + gapW / 2 + spec.w * 0.55;
+    spawnObstacle("ringIce", { x: leftX, y: y });
+    spawnObstacle("ringIce", { x: rightX, y: y });
+    if (Math.random() < 0.55) {
+      spawnObstacle("satellite", { x: gapCenter + randRange(-40, 40), y: y - 40 });
+    }
+  }
+
+  function spawnMeteorShower() {
+    const count = 9 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < count; i++) {
+      spawnObstacle("meteorStreak", { vyBoost: 140 + i * 8 });
+    }
+  }
+
+  function updateRouteTwist(dt, route) {
+    if (!route.twist) return;
+    if (route.twist === "meteorShower") {
+      if (game.warnFlash > 0) game.warnFlash -= dt;
+      game.showerCooldown -= dt;
+      if (game.wavePhase === "warn") {
+        game.waveTimer -= dt;
+        game.warnFlash = Math.max(game.warnFlash, 0.35);
+        if (game.waveTimer <= 0) {
+          game.wavePhase = "burst";
+          spawnMeteorShower();
+          game.wavePhase = "idle";
+          game.showerCooldown = randRange(4, 7.5);
+        }
+        return;
+      }
+      if (game.showerCooldown <= 0 && game.wavePhase === "idle") {
+        game.wavePhase = "warn";
+        game.waveTimer = 0.72;
+        game.warnFlash = 0.72;
+        playWaveWarn();
+      }
+    }
+  }
+
+  function playWaveWarn() {
+    tone(440, 0.08, "square", 0.035);
+    tone(660, 0.1, "square", 0.03);
   }
 
   function spawnPickup() {
@@ -483,16 +750,21 @@
 
   function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh, pad) {
     pad = pad || 0;
+    const obsPad = 6;
     return (
-      ax + aw / 2 - pad < bx + bw / 2 + pad &&
-      ax - aw / 2 + pad > bx - bw / 2 - pad &&
-      ay + ah / 2 - pad < by + bh / 2 + pad &&
-      ay - ah / 2 + pad > by - bh / 2 - pad
+      ax - aw / 2 + pad < bx + bw / 2 + obsPad &&
+      ax + aw / 2 - pad > bx - bw / 2 - obsPad &&
+      ay - ah / 2 + pad < by + bh / 2 + obsPad &&
+      ay + ah / 2 - pad > by - bh / 2 - obsPad
     );
   }
 
+  function canTakeDamage() {
+    return phase === "running" && game.invuln <= 0;
+  }
+
   function applyHit(spec) {
-    if (game.invuln > 0) return;
+    if (!canTakeDamage()) return;
     const dmg = spec.baseDamage * speedFactor();
     lastHitType = spec.id;
     game.shield -= dmg;
@@ -545,7 +817,7 @@
     game.dashDuration = CONFIG.DASH_SECONDS * (E2E_MODE ? 1.35 : 1);
     game.dashT = game.dashDuration;
     if (E2E_MODE) stage.dataset.rocketDash = "1";
-    game.invuln = CONFIG.DASH_SECONDS + CONFIG.LANDING_SECONDS + 2;
+    game.invuln = 0;
     game.pointerDown = false;
     game.hitFlash = 0;
     game.shake = 0;
@@ -568,9 +840,11 @@
     game.shield = clamp(game.shield + CONFIG.LAND_SHIELD_BONUS, 0, CONFIG.MAX_SHIELD);
     showLevelMessage(route.welcome, false);
     game.toastT = CONFIG.TOAST_SECONDS;
+    recordRouteComplete(game.routeIndex);
 
     if (game.routeIndex >= ROUTES.length - 1) {
       phase = "complete";
+      configureStartCard();
       showOverlay(endOverlay);
       return;
     }
@@ -587,6 +861,10 @@
     updateHud();
     showLevelMessage(next.fromEmoji + " → " + next.toEmoji + " — Faster!", true);
     resetRocketToPlayPosition();
+    resetTwistState();
+    primeRouteTwist(next);
+    game.invuln = 0;
+    game.hitFlash = 0;
     game.lastLevelLandAt = performance.now();
     phase = "running";
     lastTime = 0;
@@ -654,7 +932,10 @@
 
     const route = getRoute();
     const accel = E2E_ACCEL;
-    game.scrollSpeed = route.scrollSpeed * (1 + game.distance / route.distance) * 0.35 + route.scrollSpeed * 0.65;
+    let routeSpeed = route.scrollSpeed;
+    if (route.twist === "spinJunk") routeSpeed *= 1.06;
+    if (route.twist === "finalRun") routeSpeed *= 1.1;
+    game.scrollSpeed = routeSpeed * (1 + game.distance / route.distance) * 0.35 + routeSpeed * 0.65;
     game.scroll += game.scrollSpeed * dt * accel;
     game.distance += game.scrollSpeed * dt * accel;
 
@@ -680,9 +961,17 @@
     const half = CONFIG.ROCKET_W / 2 + 8;
     game.rocket.x = clamp(game.rocket.x, half, worldW() - half);
 
+    updateRouteTwist(dt, route);
+
     game.spawnTimer -= dt;
-    if (game.spawnTimer <= 0) {
-      spawnObstacle();
+    if (game.spawnTimer <= 0 && game.wavePhase !== "warn") {
+      if (route.twist === "ringGap") {
+        spawnRingGapRow();
+      } else if (route.twist === "meteorShower" && game.wavePhase === "burst") {
+        /* shower handled in warn callback */
+      } else {
+        spawnObstacle();
+      }
       const span = route.spawnEvery;
       game.spawnTimer = randRange(span[0], span[1]);
     }
@@ -706,6 +995,36 @@
         continue;
       }
       if (p.y > CONFIG.WORLD_H + 60) game.pickups.splice(i, 1);
+    }
+
+    if (game.heartCooldown > 0) game.heartCooldown -= dt;
+    const shieldLow = game.shield / CONFIG.MAX_SHIELD < CONFIG.HEART_LOW_SHIELD;
+    if (shieldLow && !game.heartPickup && game.heartCooldown <= 0) {
+      const hr = CONFIG.HEART_RADIUS;
+      game.heartPickup = {
+        x: randRange(hr + 30, worldW() - hr - 30),
+        y: -hr - 40,
+        vy: randRange(90, 140) + game.scrollSpeed * 0.15,
+        pulse: 0,
+      };
+    }
+    if (game.heartPickup) {
+      const h = game.heartPickup;
+      h.y += (h.vy + game.scrollSpeed * 0.15) * dt;
+      h.pulse += dt * 4;
+      const dx = h.x - game.rocket.x;
+      const dy = h.y - game.rocket.y;
+      const collectR = CONFIG.HEART_RADIUS + CONFIG.ROCKET_W * 0.32;
+      if (dx * dx + dy * dy < collectR * collectR) {
+        game.shield = clamp(game.shield + CONFIG.HEART_HEAL, 0, CONFIG.MAX_SHIELD);
+        game.heartPickup = null;
+        game.heartCooldown = CONFIG.HEART_COOLDOWN;
+        playHeartHeal();
+        updateHud();
+      } else if (h.y > CONFIG.WORLD_H + 80) {
+        game.heartPickup = null;
+        game.heartCooldown = CONFIG.HEART_COOLDOWN * 0.5;
+      }
     }
 
     for (let i = game.sparkles.length - 1; i >= 0; i--) {
@@ -839,6 +1158,98 @@
     ctx.restore();
   }
 
+  function drawObstacleShape(type, w, h) {
+    const spec = OBSTACLE_TYPES[type];
+    if (!spec) return;
+    if (type === "junk") {
+      ctx.fillStyle = "#c8d4e8";
+      ctx.strokeStyle = "#5a6d8a";
+      ctx.lineWidth = 2;
+      ctx.fillRect(-w * 0.45, -h * 0.4, w * 0.9, h * 0.8);
+      ctx.strokeRect(-w * 0.45, -h * 0.4, w * 0.9, h * 0.8);
+      ctx.fillStyle = "#ff6b4a";
+      ctx.fillRect(-w * 0.12, -h * 0.15, w * 0.24, h * 0.3);
+    } else if (type === "satellite") {
+      ctx.fillStyle = "#dfe8f5";
+      ctx.fillRect(-w * 0.42, -h * 0.22, w * 0.84, h * 0.44);
+      ctx.fillStyle = "#4fd1ff";
+      ctx.fillRect(-w * 0.08, -h * 0.35, w * 0.16, h * 0.7);
+      ctx.strokeStyle = "#7a8faa";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-w * 0.42, -h * 0.22, w * 0.84, h * 0.44);
+    } else if (type === "ringIce") {
+      ctx.fillStyle = "#e8f8ff";
+      ctx.strokeStyle = "#7ec8e8";
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(-w * 0.48, -h * 0.42, w * 0.96, h * 0.84);
+      ctx.strokeRect(-w * 0.48, -h * 0.42, w * 0.96, h * 0.84);
+      ctx.fillStyle = "rgba(255,255,255,0.55)";
+      ctx.fillRect(-w * 0.3, -h * 0.12, w * 0.18, h * 0.24);
+    } else if (type === "meteorStreak" || type === "meteorSmall") {
+      ctx.fillStyle = "#ffb347";
+      ctx.strokeStyle = "#8a4a18";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, w * 0.42, h * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255, 220, 150, 0.9)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -h * 0.5);
+      ctx.lineTo(0, h * 0.45);
+      ctx.stroke();
+    } else if (type === "meteorMed" || type === "asteroidBig") {
+      ctx.fillStyle = type === "asteroidBig" ? "#a89888" : "#b8a090";
+      ctx.strokeStyle = "#5c4a3a";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      const r = Math.max(w, h) * 0.46;
+      for (let i = 0; i < 7; i++) {
+        const a = (Math.PI * 2 * i) / 7;
+        const rr = r * (0.82 + (i % 3) * 0.08);
+        const px = Math.cos(a) * rr;
+        const py = Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.25)";
+      ctx.beginPath();
+      ctx.arc(-r * 0.2, -r * 0.15, r * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = "#ddd";
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+    }
+  }
+
+  function drawHeartPickup(x, y, pulse) {
+    const s = 1 + Math.sin(pulse) * 0.06;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, CONFIG.HEART_RADIUS * 1.8);
+    g.addColorStop(0, "rgba(255, 120, 150, 0.5)");
+    g.addColorStop(1, "rgba(255, 80, 120, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, CONFIG.HEART_RADIUS * 1.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ff4d7a";
+    ctx.strokeStyle = "#fff0f4";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, CONFIG.HEART_RADIUS * 0.55);
+    ctx.bezierCurveTo(-CONFIG.HEART_RADIUS, -CONFIG.HEART_RADIUS * 0.15, -CONFIG.HEART_RADIUS * 0.55, -CONFIG.HEART_RADIUS * 0.85, 0, -CONFIG.HEART_RADIUS * 0.35);
+    ctx.bezierCurveTo(CONFIG.HEART_RADIUS * 0.55, -CONFIG.HEART_RADIUS * 0.85, CONFIG.HEART_RADIUS, -CONFIG.HEART_RADIUS * 0.15, 0, CONFIG.HEART_RADIUS * 0.55);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawPickupStar(x, y, pulse) {
     const r = CONFIG.STAR_RADIUS * (1 + Math.sin(pulse) * 0.08);
     ctx.save();
@@ -889,13 +1300,103 @@
     ctx.restore();
   }
 
-  function drawPlanet(y, emoji) {
+  function drawPlanet(y, route) {
+    const kind = route.toPlanet || "moon";
+    const r = 62;
     ctx.save();
     ctx.translate(worldW() / 2, y);
-    ctx.font = "140px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(emoji, 0, 0);
+
+    if (kind === "moon") {
+      const g = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.2, 0, 0, r);
+      g.addColorStop(0, "#f0f0f5");
+      g.addColorStop(1, "#8b8e98");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(80,80,90,0.35)";
+      for (let i = 0; i < 6; i++) ctx.beginPath(), ctx.arc((i - 2) * 18, (i % 3) * 12 - 8, 6 + (i % 2) * 3, 0, Math.PI * 2), ctx.fill();
+    } else if (kind === "mars") {
+      const g = ctx.createRadialGradient(-r * 0.25, -r * 0.3, r * 0.15, 0, 0, r);
+      g.addColorStop(0, "#ff8a65");
+      g.addColorStop(0.55, "#c62828");
+      g.addColorStop(1, "#5d1a14");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === "jupiter") {
+      for (let i = -3; i <= 3; i++) {
+        ctx.fillStyle = i % 2 === 0 ? "#c9a86c" : "#e8d2a8";
+        ctx.beginPath();
+        ctx.ellipse(0, i * 16, r * 0.95, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = "#8b5e34";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (kind === "saturn") {
+      ctx.fillStyle = "#e8c872";
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,240,200,0.7)";
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.45, r * 0.38, 0.15, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#d4b45a";
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === "uranus") {
+      ctx.fillStyle = "#b8f0f8";
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#e8ffff";
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.2, r * 0.28, -0.65, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (kind === "neptune") {
+      const g = ctx.createRadialGradient(0, -r * 0.35, r * 0.15, 0, 0, r);
+      g.addColorStop(0, "#3d8cff");
+      g.addColorStop(1, "#0a2060");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1a52b0";
+      ctx.beginPath();
+      ctx.ellipse(r * 0.15, r * 0.2, r * 0.22, r * 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === "pluto") {
+      const g = ctx.createRadialGradient(-r * 0.2, -r * 0.25, r * 0.1, 0, 0, r * 0.65);
+      g.addColorStop(0, "#f5f0e8");
+      g.addColorStop(1, "#9a8b7a");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.font = "120px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(route.toEmoji, 0, 0);
+    }
+    ctx.restore();
+  }
+
+  function drawWaveWarning() {
+    if (game.warnFlash <= 0) return;
+    const pulse = 0.22 + 0.18 * Math.sin(performance.now() / 60);
+    ctx.save();
+    ctx.fillStyle = "rgba(255, 90, 40, " + pulse * clamp(game.warnFlash / 0.72, 0, 1) + ")";
+    ctx.fillRect(0, 0, worldW(), CONFIG.WORLD_H);
+    ctx.strokeStyle = "rgba(255, 240, 160, 0.75)";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, worldW() - 16, CONFIG.WORLD_H - 16);
     ctx.restore();
   }
 
@@ -914,8 +1415,10 @@
 
     const route = getRoute();
     if (phase === "landing" || phase === "dash" || game.planetY > -400) {
-      drawPlanet(game.planetY, route.toEmoji);
+      drawPlanet(game.planetY, route);
     }
+
+    drawWaveWarning();
 
     for (let i = 0; i < game.pickups.length; i++) {
       const p = game.pickups[i];
@@ -928,28 +1431,17 @@
       ctx.fillRect(sp.x - 2, sp.y - 2, 4, 4);
     }
 
+    if (game.heartPickup) {
+      drawHeartPickup(game.heartPickup.x, game.heartPickup.y, game.heartPickup.pulse);
+    }
+
     for (let i = 0; i < game.obstacles.length; i++) {
       const o = game.obstacles[i];
-      const spec = OBSTACLE_TYPES[o.type];
       const oy = o.y;
-      const size = Math.max(o.w, o.h);
       ctx.save();
       ctx.translate(o.x, oy);
-      ctx.rotate(o.angle);
-      const halo = ctx.createRadialGradient(0, 0, size * 0.08, 0, 0, size * 0.72);
-      halo.addColorStop(0, "rgba(255, 255, 255, 0.42)");
-      halo.addColorStop(0.55, "rgba(220, 230, 255, 0.18)");
-      halo.addColorStop(1, "rgba(120, 140, 180, 0)");
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(0, 0, size * 0.7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.shadowColor = "rgba(255, 248, 220, 0.95)";
-      ctx.shadowBlur = Math.max(10, size * 0.16);
-      ctx.font = size + 'px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(spec.emoji, 0, 0);
+      if (o.spin) ctx.rotate(o.angle);
+      drawObstacleShape(o.type, o.w, o.h);
       ctx.restore();
     }
 
@@ -1043,6 +1535,23 @@
     resumeAudio();
     startRun();
   });
+  if (continueButton) {
+    continueButton.addEventListener("click", function () {
+      resumeAudio();
+      continueRun();
+    });
+  }
+  if (planetPickerButton) {
+    planetPickerButton.addEventListener("click", function () {
+      rebuildPlanetPicker();
+      showOverlay(planetPicker);
+    });
+  }
+  if (closePlanetPicker) {
+    closePlanetPicker.addEventListener("click", function () {
+      hideOverlay(planetPicker);
+    });
+  }
   document.getElementById("resumeButton").addEventListener("click", function () {
     resumeAudio();
     resumeRun();
@@ -1131,6 +1640,11 @@
     tone(base * 1.35, 0.08, "sine", 0.04);
   }
 
+  function playHeartHeal() {
+    tone(320, 0.14, "sine", 0.07);
+    tone(480, 0.18, "triangle", 0.05);
+  }
+
   const soundButton = document.getElementById("soundButton");
   soundOn = loadSoundPref();
   function renderSoundButton() {
@@ -1202,7 +1716,7 @@
     },
     getObstacles: function () {
       return game.obstacles.map(function (o) {
-        return { type: o.type, x: o.x, y: o.y, w: o.w, h: o.h };
+        return { type: o.type, x: o.x, y: o.y, w: o.w, h: o.h, spin: o.spin };
       });
     },
     getPickups: function () {
@@ -1229,6 +1743,45 @@
         x: rect.left + (wx / worldW()) * rect.width,
         y: rect.top + (wy / CONFIG.WORLD_H) * rect.height,
       };
+    },
+    getTwistState: function () {
+      const route = getRoute();
+      return {
+        twist: route.twist,
+        wavePhase: game.wavePhase,
+        warnFlash: game.warnFlash,
+        showerCooldown: game.showerCooldown,
+      };
+    },
+    getProgress: function () {
+      return loadProgress();
+    },
+    getRouteCount: function () {
+      return ROUTES.length;
+    },
+    getPlanetStarts: function () {
+      return PLANET_STARTS.map(function (p) {
+        return p.name;
+      });
+    },
+    getHeart: function () {
+      return game.heartPickup ? { x: game.heartPickup.x, y: game.heartPickup.y } : null;
+    },
+    launchRoute: function (index) {
+      if (!E2E_MODE) return false;
+      launchFromRoute(clamp(index, 0, ROUTES.length - 1));
+      return true;
+    },
+    setShieldForTest: function (value) {
+      if (!E2E_MODE) return;
+      game.shield = clamp(value, 0, CONFIG.MAX_SHIELD);
+      game.invuln = 0;
+      game.hitFlash = 0;
+      game.heartCooldown = 0;
+      updateHud();
+    },
+    canTakeDamage: function () {
+      return canTakeDamage();
     },
   };
 
