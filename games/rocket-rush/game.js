@@ -808,23 +808,51 @@
       const unlocked = isRocketUnlocked(r.id);
       const card = document.createElement("button");
       card.type = "button";
-      card.className = "hangar-card btn";
+      card.className = "hangar-card";
       card.dataset.rocketId = r.id;
       card.setAttribute("data-testid", "hangar-rocket-" + r.id);
       if (r.id === selected) card.classList.add("hangar-card--selected");
       if (!unlocked) card.classList.add("hangar-card--locked");
-      const prog =
-        r.bossOnly || r.starsRequired <= 0
-          ? ""
-          : Math.min(total, r.starsRequired) + " / " + r.starsRequired + " stars";
-      const note = r.bossOnly ? r.lockNote : unlocked ? "Unlocked!" : prog;
+
+      let status = "Locked";
+      if (r.bossOnly) status = "Locked";
+      else if (!unlocked) status = "Locked";
+      else if (r.id === selected) status = "Selected";
+      else status = "Unlocked";
+
+      const pct =
+        !r.bossOnly && r.starsRequired > 0
+          ? Math.round((Math.min(total, r.starsRequired) / r.starsRequired) * 100)
+          : 0;
+      const progText =
+        r.bossOnly && r.lockNote
+          ? r.lockNote
+          : r.starsRequired > 0 && !unlocked
+            ? Math.min(total, r.starsRequired) + " / " + r.starsRequired + " stars"
+            : r.starsRequired > 0
+              ? r.starsRequired + " / " + r.starsRequired + " stars"
+              : "";
+
+      const showBar = !r.bossOnly && r.starsRequired > 0 && !unlocked;
       card.innerHTML =
         '<span class="hangar-card__preview" data-rocket-preview="' +
         r.id +
-        '"></span><span class="hangar-card__name">' +
+        '"></span>' +
+        '<span class="hangar-card__name">' +
         r.name +
-        "</span><span class=\"hangar-card__prog\">" +
-        note +
+        "</span>" +
+        '<span class="hangar-card__status hangar-card__status--' +
+        status.toLowerCase() +
+        '">' +
+        status +
+        "</span>" +
+        (showBar
+          ? '<div class="hangar-card__bar" aria-hidden="true"><div class="hangar-card__bar-fill" style="width:' +
+            pct +
+            '%"></div></div>'
+          : "") +
+        '<span class="hangar-card__prog">' +
+        (r.bossOnly ? r.lockNote : progText) +
         "</span>";
       if (unlocked) {
         card.addEventListener("click", function () {
@@ -843,11 +871,11 @@
     for (let i = 0; i < nodes.length; i++) {
       const id = nodes[i].getAttribute("data-rocket-preview");
       const c = document.createElement("canvas");
-      c.width = 80;
-      c.height = 100;
+      c.width = 72;
+      c.height = 76;
       c.className = "hangar-card__canvas";
       const cx = c.getContext("2d");
-      drawRocketPreview(cx, id, 40, 52);
+      drawRocketPreview(cx, id, 36, 40);
       nodes[i].innerHTML = "";
       nodes[i].appendChild(c);
     }
@@ -1538,7 +1566,31 @@
     targetCtx.fillRect(-w * 0.32, -h * 0.46, w * 0.64, h * 0.92);
     targetCtx.fillStyle = pal.stripe;
     const stripeW = w * 0.12;
-    targetCtx.fillRect(-stripeW / 2, -h * 0.28, stripeW, h * 0.62);
+    if (skinId === "blaze") {
+      targetCtx.fillRect(-stripeW / 2, -h * 0.28, stripeW, h * 0.62);
+      targetCtx.fillRect(-w * 0.28, -h * 0.1, stripeW, h * 0.42);
+      targetCtx.fillRect(w * 0.28 - stripeW, -h * 0.1, stripeW, h * 0.42);
+    } else if (skinId === "comet") {
+      targetCtx.fillRect(-stripeW / 2, -h * 0.32, stripeW, h * 0.55);
+      targetCtx.fillStyle = "#ffffff";
+      targetCtx.fillRect(-w * 0.18, -h * 0.05, w * 0.36, h * 0.08);
+    } else if (skinId === "nebula") {
+      targetCtx.fillRect(-stripeW / 2, -h * 0.3, stripeW, h * 0.58);
+      targetCtx.fillRect(-w * 0.22, h * 0.02, stripeW * 0.85, h * 0.22);
+      targetCtx.fillRect(w * 0.22 - stripeW * 0.85, h * 0.02, stripeW * 0.85, h * 0.22);
+    } else if (skinId === "streak") {
+      targetCtx.fillRect(-stripeW / 2, -h * 0.26, stripeW, h * 0.5);
+      targetCtx.fillStyle = pal.stripe;
+      targetCtx.fillRect(-w * 0.3, h * 0.08, stripeW, h * 0.28);
+      targetCtx.fillRect(w * 0.3 - stripeW, h * 0.08, stripeW, h * 0.28);
+    } else if (skinId === "golden") {
+      targetCtx.fillStyle = "#fff8e1";
+      targetCtx.fillRect(-stripeW / 2, -h * 0.3, stripeW, h * 0.6);
+      targetCtx.fillStyle = "#ffb300";
+      targetCtx.fillRect(-w * 0.26, -h * 0.02, stripeW, h * 0.35);
+    } else {
+      targetCtx.fillRect(-stripeW / 2, -h * 0.28, stripeW, h * 0.62);
+    }
 
     targetCtx.fillStyle = pal.nose;
     targetCtx.beginPath();
@@ -2271,7 +2323,14 @@
       game.invuln = 0;
       game.hitFlash = 0;
       game.heartCooldown = 0;
+      game.powerBubble = null;
+      game.powerSpawnTimer = 28;
       updateHud();
+    },
+    clearPowerForTest: function () {
+      if (!E2E_MODE) return;
+      game.powerBubble = null;
+      game.powerSpawnTimer = 30;
     },
     canTakeDamage: function () {
       return canTakeDamage();
@@ -2344,6 +2403,10 @@
         pulse: 0,
       });
       return true;
+    },
+    clearObstaclesForTest: function () {
+      if (!E2E_MODE) return;
+      game.obstacles.length = 0;
     },
   };
 

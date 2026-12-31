@@ -62,12 +62,15 @@ test.describe("Rocket Rush — power-ups & hangar", () => {
     await expect(page.getByTestId("hangar-overlay")).toBeVisible();
     await saveStageShot(page, "rocket-hangar", projectName);
     await expect(page.getByTestId("hangar-rocket-golden")).toContainText(/Asteroid King/i);
+    await expect(page.getByTestId("hangar-rocket-blaze")).toContainText(/Selected|Unlocked/);
     await expect(page.getByTestId("hangar-rocket-comet")).toContainText(/\/ 22 stars/);
     await activate(page, page.locator('[data-testid="close-hangar"]'), isTouch);
 
     await startFlight(page, isTouch);
+    await page.waitForTimeout(400);
+    await saveStageShot(page, "rocket-blaze-ingame", projectName);
 
-  const shieldBeforeRepair = await page.evaluate(() => {
+    const shieldBeforeRepair = await page.evaluate(() => {
       window.__rocketRushTestApi.setShieldForTest(45);
       return 45;
     });
@@ -193,7 +196,7 @@ test.describe("Rocket Rush — power-ups & hangar", () => {
 
     await page.evaluate(() => window.__rocketRushTestApi.setTotalStars(25));
     await activate(page, page.locator('[data-testid="hangar-button"]'), isTouch);
-    await expect(page.getByTestId("hangar-rocket-comet")).toContainText(/Unlocked/);
+    await expect(page.getByTestId("hangar-rocket-comet")).toContainText(/Unlocked|Selected/);
     await activate(page, page.locator('[data-testid="close-hangar"]'), isTouch);
     await activate(page, page.locator('[data-testid="hangar-button"]'), isTouch);
     await activate(page, page.getByTestId("hangar-rocket-comet"), isTouch);
