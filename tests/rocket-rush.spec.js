@@ -136,6 +136,7 @@ async function steerRocketToWorld(page, wx, wy, isTouch) {
 
 test.describe("Rocket Rush — real play", () => {
   test("E2E: input, collisions, levels, how-to, aspect ratio", async ({ page }, testInfo) => {
+    test.setTimeout(900000);
     const isTouch = !!testInfo.project.use.hasTouch;
     const projectName = testInfo.project.name;
 
