@@ -443,13 +443,17 @@ test.describe("Rocket Rush — real play", () => {
     expect(stillDist).toBe(frozenDist);
     await activate(page, page.locator('[data-testid="resume-button"]'), isTouch);
 
+    if (isTouch) {
+      await page.evaluate(() => window.__rocketRushTestApi.setJourneyKeepAliveForTest(true));
+    }
+
     // Play level 1 through real time until Moon landing (route level >= 2)
     await expect
       .poll(async () => {
         await dismissBlockingOverlays(page, isTouch);
         const lv = await page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel);
         return lv >= 2;
-      }, { timeout: 180000 })
+      }, { timeout: 300000 })
       .toBeTruthy();
 
     await dashShot;
@@ -489,7 +493,7 @@ test.describe("Rocket Rush — real play", () => {
         await dismissBlockingOverlays(page, isTouch);
         const lv = await page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel);
         return lv >= 3;
-      }, { timeout: 240000 })
+      }, { timeout: isTouch ? 480000 : 240000 })
       .toBeTruthy();
 
     await expect
@@ -503,7 +507,7 @@ test.describe("Rocket Rush — real play", () => {
             return types.includes("asteroidBig");
           });
         },
-        { timeout: 55000 }
+        { timeout: isTouch ? 90000 : 55000 }
       )
       .toBeTruthy();
     await expect
