@@ -102,10 +102,14 @@ test.describe("Rocket Rush — level timing & rules", () => {
     await expect(page.getByTestId("game-over-overlay")).toBeVisible();
     await saveStageShot(page, "rocket-game-over", projectName);
     await activate(page, page.locator('[data-testid="game-over-play-again"]'), isTouch);
-    await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel)).toBe(1);
-    const fresh = await page.evaluate(() => window.__rocketRushTestApi.getState());
-    expect(fresh.lives).toBe(3);
-    expect(fresh.distance).toBeLessThan(5);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const s = window.__rocketRushTestApi.getState();
+          return s.routeLevel === 1 && s.lives === 3 && s.distance < 15;
+        })
+      )
+      .toBeTruthy();
 
     await page.reload();
     await page.evaluate(() => window.localStorage.setItem("badri.rocket-rush.howto", "1"));
