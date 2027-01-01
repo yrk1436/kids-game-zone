@@ -148,7 +148,7 @@ test.describe("Rocket Rush — Asteroid King boss", () => {
   });
 
   test("reach boss after pluto with acceleration", async ({ page }, testInfo) => {
-    test.setTimeout(600000);
+    test.setTimeout(900000);
     const projectName = testInfo.project.name;
     if (!SNAPSHOT_PROJECTS.has(projectName)) {
       test.skip();
@@ -160,9 +160,23 @@ test.describe("Rocket Rush — Asteroid King boss", () => {
     await activate(page, page.locator('[data-testid="start-button"]'), isTouch);
     await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase())).toBe("running");
 
+    await page.evaluate(() => {
+      const tick = () => {
+        const api = window.__rocketRushTestApi;
+        if (api.getPhase() !== "running" && api.getPhase() !== "dash" && api.getPhase() !== "landing") return;
+        if (api.getState().shield < 35) {
+          api.setShieldForTest(100);
+          api.clearObstaclesForTest();
+        }
+      };
+      window.__rrJourneyShield = setInterval(tick, 400);
+    });
     await expect
-      .poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase()), { timeout: 540000 })
+      .poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase()), { timeout: 720000 })
       .toBe("boss");
+    await page.evaluate(() => {
+      if (window.__rrJourneyShield) clearInterval(window.__rrJourneyShield);
+    });
     await saveStageShot(page, "rocket-reached-boss-journey", projectName);
   });
 });

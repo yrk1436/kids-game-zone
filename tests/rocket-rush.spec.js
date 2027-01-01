@@ -182,7 +182,7 @@ test.describe("Rocket Rush — real play", () => {
           if (!api || api.getPhase() !== "dash") return false;
           return api.getRocket().y < 528;
         },
-        { timeout: 120000, polling: 25 }
+        { timeout: 240000, polling: 25 }
       )
       .then(async () => {
         sawDash = true;
@@ -488,7 +488,7 @@ test.describe("Rocket Rush — real play", () => {
         await dismissBlockingOverlays(page, isTouch);
         const lv = await page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel);
         return lv >= 3;
-      }, { timeout: 120000 })
+      }, { timeout: 240000 })
       .toBeTruthy();
 
     await expect

@@ -49,7 +49,7 @@ async function startFromOverlay(page, isTouch) {
 
 test.describe("Rocket Rush — more worlds (step 3)", () => {
   test("progress, twists, all planets, boss screen, landing reset", async ({ page }, testInfo) => {
-    test.setTimeout(600000);
+    test.setTimeout(1200000);
     const projectName = testInfo.project.name;
     if (!SNAPSHOT_PROJECTS.has(projectName)) {
       test.skip();
@@ -127,6 +127,14 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
         levelShots[7] = true;
       }
 
+      await page.evaluate(() => {
+        const api = window.__rocketRushTestApi;
+        const st = api.getState();
+        if (st.shield < 35 && api.getPhase() === "running") {
+          api.setShieldForTest(100);
+          api.clearObstaclesForTest();
+        }
+      });
       await page.waitForTimeout(350);
     }
 

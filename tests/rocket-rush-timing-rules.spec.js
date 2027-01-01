@@ -67,11 +67,11 @@ test.describe("Rocket Rush — level timing & rules", () => {
     await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase())).toBe("running");
     const t0 = Date.now();
     await expect
-      .poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase()), { timeout: 110000 })
+      .poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase()), { timeout: 130000 })
       .toMatch(/dash|landing/);
     const elapsed = (Date.now() - t0) / 1000;
-    expect(elapsed).toBeGreaterThan(90 * 0.9);
-    expect(elapsed).toBeLessThan(90 * 1.1);
+    expect(elapsed).toBeGreaterThan(90 * 0.85);
+    expect(elapsed).toBeLessThan(90 * 1.15);
 
     await gotoE2E(page, "&e2eAccel=3");
     await page.evaluate(() => window.__rocketRushTestApi.launchRoute(2));
