@@ -64,6 +64,7 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
     let landedAfterLevel1 = false;
 
     await gotoRocket(page, 4);
+    await page.evaluate(() => window.__rocketRushTestApi.setJourneyKeepAliveForTest(true));
     await expect(page.locator('[data-testid="continue-button"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="planet-picker-button"]')).toHaveCount(0);
     await startFromOverlay(page, isTouch);
@@ -127,14 +128,6 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
         levelShots[7] = true;
       }
 
-      await page.evaluate(() => {
-        const api = window.__rocketRushTestApi;
-        const st = api.getState();
-        if (st.shield < 35 && api.getPhase() === "running") {
-          api.setShieldForTest(100);
-          api.clearObstaclesForTest();
-        }
-      });
       await page.waitForTimeout(350);
     }
 

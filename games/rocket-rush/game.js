@@ -401,6 +401,7 @@
     boss: null,
     playerBullets: [],
     bossShots: [],
+    journeyKeepAlive: false,
   };
 
   function getRoute() {
@@ -1711,6 +1712,11 @@
     }
 
     if (phase !== "running") return;
+
+    if (E2E_MODE && game.journeyKeepAlive) {
+      game.shield = CONFIG.MAX_SHIELD;
+      game.invuln = 0;
+    }
 
     const route = getRoute();
     const accel = E2E_ACCEL;
@@ -3126,6 +3132,10 @@
       if (!E2E_MODE || !game.boss) return false;
       beginBossWarn();
       return true;
+    },
+    setJourneyKeepAliveForTest: function (on) {
+      if (!E2E_MODE) return;
+      game.journeyKeepAlive = !!on;
     },
     fireBossBigShotForTest: function () {
       if (!E2E_MODE || !game.boss) return false;

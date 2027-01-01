@@ -63,12 +63,15 @@ test.describe("Rocket Rush — level timing & rules", () => {
     }
 
     await gotoE2E(page, "&e2eAccel=1");
+    await page.evaluate(() => window.__rocketRushTestApi.setJourneyKeepAliveForTest(true));
+    await page.bringToFront();
     await activate(page, page.locator('[data-testid="start-button"]'), isTouch);
     await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase())).toBe("running");
     const t0 = Date.now();
     await expect
-      .poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase()), { timeout: 130000 })
+      .poll(() => page.evaluate(() => window.__rocketRushTestApi.getPhase()), { timeout: 200000 })
       .toMatch(/dash|landing/);
+    await page.evaluate(() => window.__rocketRushTestApi.setJourneyKeepAliveForTest(false));
     const elapsed = (Date.now() - t0) / 1000;
     expect(elapsed).toBeGreaterThan(90 * 0.85);
     expect(elapsed).toBeLessThan(90 * 1.15);
