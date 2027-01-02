@@ -92,24 +92,8 @@
             </p>
             <p class="overlay__text is-hidden" id="startBrief">Climb to the next planet. Dodge everything!</p>
             <div class="overlay__buttons overlay__buttons--stack">
-              <button
-                class="btn btn--green overlay__btn is-hidden"
-                id="continueButton"
-                type="button"
-                data-testid="continue-button"
-              >
-                Continue
-              </button>
               <button class="btn btn--green overlay__btn" id="startButton" type="button" data-testid="start-button">
-                New flight from Earth ▶
-              </button>
-              <button
-                class="btn btn--teal overlay__btn is-hidden"
-                id="planetPickerButton"
-                type="button"
-                data-testid="planet-picker-button"
-              >
-                Choose Planet 🪐
+                Start from Earth ▶
               </button>
               <button class="btn btn--orange overlay__btn" id="hangarButton" type="button" data-testid="hangar-button">
                 Hangar 🚀
@@ -170,9 +154,10 @@
             <div class="help-section">
               <h3 class="help-section__title">🛡️ Shield &amp; lives</h3>
               <p class="help-section__text">
-                Hits drain your shield (blue → yellow → red). When it hits zero you lose a life and get a
-                fresh shield. Three lives per planet — lose them all and you restart that same planet.
-                Landing adds +25 shield.
+                Hits drain your shield (blue → yellow → red). When it hits zero you lose a life and that
+                level starts over from the beginning (shield 100). You have three lives for the whole run —
+                lose them all for game over. Landing on a planet adds +25 shield. After the last planet,
+                face the Asteroid King at the Galaxy Gate!
               </p>
             </div>
             <button class="btn btn--green overlay__btn" id="closeHelpButton" type="button" data-testid="close-help-button">
@@ -181,13 +166,16 @@
           </div>
         </div>
 
-        <div class="overlay is-hidden" id="livesResetOverlay" data-testid="lives-reset-overlay">
+        <div class="overlay is-hidden" id="gameOverOverlay" data-testid="game-over-overlay">
           <div class="overlay__card">
             <p class="overlay__emoji">💫</p>
-            <h2 class="overlay__title">Try again on this planet!</h2>
-            <p class="overlay__text">You used all 3 lives. Let's launch again from here.</p>
-            <button class="btn btn--green overlay__btn" id="retryPlanetButton" type="button" data-testid="retry-planet-button">
-              Relaunch 🚀
+            <h2 class="overlay__title">Game over!</h2>
+            <p class="overlay__text">
+              Stars collected this flight:
+              <strong id="gameOverStars" data-testid="game-over-stars">0</strong>
+            </p>
+            <button class="btn btn--green overlay__btn" id="gameOverPlayAgain" type="button" data-testid="game-over-play-again">
+              Play again from Earth 🚀
             </button>
           </div>
         </div>
@@ -203,23 +191,13 @@
           </div>
         </div>
 
-        <div class="overlay is-hidden" id="planetPicker" data-testid="planet-picker-overlay">
-          <div class="overlay__card overlay__card--picker">
-            <h2 class="overlay__title">Pick a planet</h2>
-            <p class="overlay__text">Replay any route you have already reached.</p>
-            <div class="planet-picker__list" id="planetPickerList"></div>
-            <button class="btn btn--purple overlay__btn" id="closePlanetPicker" type="button" data-testid="close-planet-picker">
-              Back
-            </button>
-          </div>
-        </div>
-
         <div class="overlay is-hidden" id="endOverlay" data-testid="end-overlay">
           <div class="overlay__card">
-            <p class="overlay__emoji">👾</p>
-            <h2 class="overlay__title" id="endTitle">Boss coming soon!</h2>
-            <p class="overlay__text" id="endText">
-              You reached Pluto! A mega boss battle is on the way. Great flying!
+            <p class="overlay__emoji">🌌</p>
+            <h2 class="overlay__title" id="endTitle">Galaxy Gate Open!</h2>
+            <p class="overlay__text" id="endText">The Asteroid King crumbled! Stars this flight:</p>
+            <p class="overlay__text">
+              <strong id="victoryStars" data-testid="victory-stars">0</strong> ⭐
             </p>
             <div class="overlay__buttons">
               <button class="btn btn--green overlay__btn" id="playAgainButton" type="button">Fly Again 🔁</button>

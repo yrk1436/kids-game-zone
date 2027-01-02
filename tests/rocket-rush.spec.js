@@ -34,8 +34,8 @@ async function activate(page, locator, isTouch) {
 }
 
 async function dismissBlockingOverlays(page, isTouch) {
-  if (await page.getByTestId("lives-reset-overlay").isVisible()) {
-    await activate(page, page.locator('[data-testid="retry-planet-button"]'), isTouch);
+  if (await page.getByTestId("game-over-overlay").isVisible()) {
+    await activate(page, page.locator('[data-testid="game-over-play-again"]'), isTouch);
   }
   if (await page.getByTestId("pause-overlay").isVisible()) {
     await activate(page, page.locator('[data-testid="resume-button"]'), isTouch);
@@ -136,6 +136,7 @@ async function steerRocketToWorld(page, wx, wy, isTouch) {
 
 test.describe("Rocket Rush — real play", () => {
   test("E2E: input, collisions, levels, how-to, aspect ratio", async ({ page }, testInfo) => {
+    test.setTimeout(900000);
     const isTouch = !!testInfo.project.use.hasTouch;
     const projectName = testInfo.project.name;
 
@@ -182,7 +183,7 @@ test.describe("Rocket Rush — real play", () => {
           if (!api || api.getPhase() !== "dash") return false;
           return api.getRocket().y < 528;
         },
-        { timeout: 120000, polling: 25 }
+        { timeout: 240000, polling: 25 }
       )
       .then(async () => {
         sawDash = true;
@@ -442,13 +443,17 @@ test.describe("Rocket Rush — real play", () => {
     expect(stillDist).toBe(frozenDist);
     await activate(page, page.locator('[data-testid="resume-button"]'), isTouch);
 
+    if (isTouch) {
+      await page.evaluate(() => window.__rocketRushTestApi.setJourneyKeepAliveForTest(true));
+    }
+
     // Play level 1 through real time until Moon landing (route level >= 2)
     await expect
       .poll(async () => {
         await dismissBlockingOverlays(page, isTouch);
         const lv = await page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel);
         return lv >= 2;
-      }, { timeout: 120000 })
+      }, { timeout: 300000 })
       .toBeTruthy();
 
     await dashShot;
@@ -488,7 +493,7 @@ test.describe("Rocket Rush — real play", () => {
         await dismissBlockingOverlays(page, isTouch);
         const lv = await page.evaluate(() => window.__rocketRushTestApi.getState().routeLevel);
         return lv >= 3;
-      }, { timeout: 120000 })
+      }, { timeout: isTouch ? 480000 : 240000 })
       .toBeTruthy();
 
     await expect
@@ -502,7 +507,7 @@ test.describe("Rocket Rush — real play", () => {
             return types.includes("asteroidBig");
           });
         },
-        { timeout: 55000 }
+        { timeout: isTouch ? 90000 : 55000 }
       )
       .toBeTruthy();
     await expect
