@@ -49,17 +49,19 @@ async function startFromOverlay(page, isTouch) {
 
 test.describe("Rocket Rush — more worlds (step 3)", () => {
   test("progress, twists, all planets, boss screen, landing reset", async ({ page }, testInfo) => {
-    test.setTimeout(1200000);
+    test.setTimeout(1500000);
     const projectName = testInfo.project.name;
     if (!SNAPSHOT_PROJECTS.has(projectName)) {
       test.skip();
       return;
     }
     const isTouch = !!testInfo.project.use.hasTouch;
-    const levelShots = { 4: false, 5: false, 6: false, 7: false };
+    const levelShots = { 4: false, 5: false, 6: false, 7: false, 8: false, 9: false, 10: false };
     let sawWarn = false;
     let sawRingIce = false;
     let sawJunkField = false;
+    let sawIcySide = false;
+    let sawJunkLanes = false;
     let lastRouteLevel = 1;
     let landedAfterLevel1 = false;
 
@@ -69,9 +71,9 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
     await expect(page.locator('[data-testid="planet-picker-button"]')).toHaveCount(0);
     await startFromOverlay(page, isTouch);
 
-    await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getRouteCount())).toBe(7);
+    await expect.poll(() => page.evaluate(() => window.__rocketRushTestApi.getRouteCount())).toBe(10);
 
-    const deadline = Date.now() + 900000;
+    const deadline = Date.now() + 1300000;
     while (Date.now() < deadline) {
       const snap = await page.evaluate(() => {
         const api = window.__rocketRushTestApi;
@@ -118,14 +120,33 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
       }
       if (snap.routeLevel === 6 && snap.phase === "running") {
         if (snap.types.includes("junk")) sawJunkField = true;
-        if ((sawJunkField || snap.twist.spinJunk) && !levelShots[6]) {
+        if ((sawJunkField || snap.twist.twist === "junkField") && !levelShots[6]) {
           await saveStageShot(page, "rocket-level6-junk-field", projectName);
           levelShots[6] = true;
         }
       }
       if (snap.routeLevel === 7 && snap.phase === "running" && !levelShots[7]) {
-        await saveStageShot(page, "rocket-level7-final-run", projectName);
+        await saveStageShot(page, "rocket-level7-pluto-run", projectName);
         levelShots[7] = true;
+      }
+      if (snap.routeLevel === 8 && snap.phase === "running") {
+        if (snap.types.includes("icyChunk")) sawIcySide = true;
+        if ((sawIcySide || snap.twist.twist === "icySides") && !levelShots[8]) {
+          await saveStageShot(page, "rocket-level8-haumea-ice", projectName);
+          levelShots[8] = true;
+        }
+      }
+      if (snap.routeLevel === 9 && snap.phase === "running") {
+        const junkCount = snap.types.filter((t) => t === "junk").length;
+        if (junkCount >= 3) sawJunkLanes = true;
+        if ((sawJunkLanes || snap.twist.twist === "junkLanes") && !levelShots[9]) {
+          await saveStageShot(page, "rocket-level9-makemake-lanes", projectName);
+          levelShots[9] = true;
+        }
+      }
+      if (snap.routeLevel === 10 && snap.phase === "running" && !levelShots[10]) {
+        await saveStageShot(page, "rocket-level10-eris-final", projectName);
+        levelShots[10] = true;
       }
 
       await page.waitForTimeout(350);
@@ -135,7 +156,9 @@ test.describe("Rocket Rush — more worlds (step 3)", () => {
     await saveStageShot(page, "rocket-galaxy-gate-boss", projectName);
     expect(sawWarn).toBeTruthy();
     expect(sawRingIce).toBeTruthy();
-    for (const lv of [4, 5, 6, 7]) expect(levelShots[lv]).toBeTruthy();
+    expect(sawIcySide).toBeTruthy();
+    expect(sawJunkLanes).toBeTruthy();
+    for (const lv of [4, 5, 6, 7, 8, 9, 10]) expect(levelShots[lv]).toBeTruthy();
 
     await page.reload();
     await expect(page.locator('[data-testid="continue-button"]')).toHaveCount(0);

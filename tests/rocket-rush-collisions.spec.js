@@ -89,9 +89,9 @@ async function steerOntoObstacle(page, isTouch) {
 }
 
 test.describe("Rocket Rush — shield collisions every level", () => {
-  for (let level = 1; level <= 7; level++) {
+  for (let level = 1; level <= 10; level++) {
     test(`level ${level}: real hit reduces shield`, async ({ page }, testInfo) => {
-      test.setTimeout(120000);
+      test.setTimeout(level >= 8 ? 180000 : 120000);
       const projectName = testInfo.project.name;
       if (!SNAPSHOT_PROJECTS.has(projectName)) {
         test.skip();

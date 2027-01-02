@@ -50,7 +50,7 @@
     REPAIR_SHIELD: 40,
 
     /** Seconds to complete each level at base scroll speed (no power-ups). Tune distances from these. */
-    LEVEL_TARGET_SECONDS: [90, 105, 120, 135, 150, 165, 180],
+    LEVEL_TARGET_SECONDS: [90, 105, 120, 135, 150, 165, 180, 195, 210, 225],
     /** Matches in-flight speed ramp: scroll = routeSpeed * (1 + ramp * distance/goal) blended with base. */
     LEVEL_DISTANCE_RAMP: 0.35,
 
@@ -148,6 +148,7 @@
     asteroidBig: { id: "asteroidBig", baseDamage: 35, w: 96, h: 96, emoji: "🪨", spin: 0.8 },
     meteorStreak: { id: "meteorStreak", baseDamage: 8, w: 16, h: 42, emoji: "☄️", spin: 10, streak: true },
     ringIce: { id: "ringIce", baseDamage: 18, w: 46, h: 28, emoji: "🧊", spin: 1.4 },
+    icyChunk: { id: "icyChunk", baseDamage: 16, w: 38, h: 32, emoji: "🧊", spin: 0.55 },
   };
 
   /** Starting planet per route index (for continue / planet picker). */
@@ -160,6 +161,9 @@
     { name: "Uranus", emoji: "🩵", icon: "uranus" },
     { name: "Neptune", emoji: "🔵", icon: "neptune" },
     { name: "Pluto", emoji: "❄️", icon: "pluto" },
+    { name: "Haumea", emoji: "🏈", icon: "haumea" },
+    { name: "Makemake", emoji: "🟤", icon: "makemake" },
+    { name: "Eris", emoji: "🤍", icon: "eris" },
   ];
 
   function planetBadge(iconKey) {
@@ -253,7 +257,7 @@
       scrollSpeed: 342,
       spawnEvery: [0.27, 0.55],
       pool: ["junk", "junk", "meteorMed", "satellite", "meteorSmall"],
-      twist: "spinJunk",
+      twist: "junkField",
     },
     {
       level: 7,
@@ -267,6 +271,48 @@
       scrollSpeed: 372,
       spawnEvery: [0.24, 0.48],
       pool: ["meteorMed", "asteroidBig", "satellite", "junk", "meteorSmall"],
+      twist: null,
+    },
+    {
+      level: 8,
+      from: "Pluto",
+      to: "Haumea",
+      fromEmoji: "❄️",
+      toEmoji: "🏈",
+      toPlanet: "haumea",
+      welcome: "Welcome to Haumea!",
+      distance: 0,
+      scrollSpeed: 398,
+      spawnEvery: [0.22, 0.44],
+      pool: ["icyChunk", "icyChunk", "ringIce", "meteorSmall"],
+      twist: "icySides",
+    },
+    {
+      level: 9,
+      from: "Haumea",
+      to: "Makemake",
+      fromEmoji: "🏈",
+      toEmoji: "🟤",
+      toPlanet: "makemake",
+      welcome: "Welcome to Makemake!",
+      distance: 0,
+      scrollSpeed: 425,
+      spawnEvery: [0.2, 0.4],
+      pool: ["junk", "junk", "junk", "meteorSmall"],
+      twist: "junkLanes",
+    },
+    {
+      level: 10,
+      from: "Makemake",
+      to: "Eris",
+      fromEmoji: "🟤",
+      toEmoji: "🤍",
+      toPlanet: "eris",
+      welcome: "Welcome to Eris!",
+      distance: 0,
+      scrollSpeed: 455,
+      spawnEvery: [0.18, 0.36],
+      pool: ["meteorMed", "asteroidBig", "satellite", "junk", "meteorSmall", "ringIce"],
       twist: "finalRun",
     },
   ];
@@ -369,6 +415,7 @@
     wavePhase: "idle",
     waveTimer: 0,
     showerCooldown: 2.5,
+    icySideTimer: 0.8,
     warnFlash: 0,
 
     rocket: {
@@ -803,6 +850,7 @@
     game.waveTimer = 0;
     game.showerCooldown = randRange(2.8, 5.2);
     game.warnFlash = 0;
+    game.icySideTimer = randRange(0.6, 1.2);
   }
 
   function configureStartCard() {
@@ -967,7 +1015,8 @@
     const spec = OBSTACLE_TYPES[typeId];
     if (!spec) return null;
     const margin = 30;
-    let spin = spec.spin ? spec.spin * (Math.random() > 0.5 ? 1 : -1) : 0;
+    let spin = 0;
+    if (typeId !== "junk" && spec.spin) spin = spec.spin * (Math.random() > 0.5 ? 1 : -1);
     const obs = {
       type: typeId,
       x: opts.x != null ? opts.x : randRange(margin + spec.w / 2, worldW() - margin - spec.w / 2),
@@ -1008,8 +1057,53 @@
     }
   }
 
+  function spawnIcySideChunk() {
+    const spec = OBSTACLE_TYPES.icyChunk;
+    const fromLeft = Math.random() > 0.5;
+    const x = fromLeft ? -spec.w * 0.5 : worldW() + spec.w * 0.5;
+    const y = randRange(CONFIG.WORLD_H * 0.08, CONFIG.WORLD_H * 0.55);
+    const toward = fromLeft ? 1 : -1;
+    game.obstacles.push({
+      type: "icyChunk",
+      x: x,
+      y: y,
+      vy: randRange(70, 120) + game.scrollSpeed * 0.12,
+      vx: toward * randRange(95, 155),
+      angle: Math.random() * Math.PI,
+      spin: Math.random() > 0.35 ? 0.45 * (Math.random() > 0.5 ? 1 : -1) : 0,
+      drift: 0,
+      w: spec.w,
+      h: spec.h,
+      streak: false,
+    });
+  }
+
+  function spawnJunkLanes() {
+    const gapW = worldW() * 0.3;
+    const gapCenter = worldW() / 2 + randRange(-worldW() * 0.05, worldW() * 0.05);
+    const baseY = -36;
+    for (let row = 0; row < 4; row++) {
+      const y = baseY - row * 28;
+      for (let col = 0; col < 3; col++) {
+        const xLeft = gapCenter - gapW / 2 - 34 - col * 32;
+        const xRight = gapCenter + gapW / 2 + 34 + col * 32;
+        if (xLeft > 24) spawnObstacle("junk", { x: xLeft, y: y });
+        if (xRight < worldW() - 24) spawnObstacle("junk", { x: xRight, y: y });
+      }
+    }
+  }
+
   function updateRouteTwist(dt, route) {
     if (!route.twist) return;
+    if (route.twist === "icySides") {
+      game.icySideTimer -= dt;
+      if (game.icySideTimer <= 0) {
+        spawnIcySideChunk();
+        if (Math.random() < 0.4) spawnIcySideChunk();
+        game.icySideTimer = randRange(1.05, 1.85);
+      }
+      return;
+    }
     if (route.twist === "meteorShower") {
       if (game.warnFlash > 0) game.warnFlash -= dt;
       game.showerCooldown -= dt;
@@ -1721,7 +1815,8 @@
     const route = getRoute();
     const accel = E2E_ACCEL;
     let routeSpeed = route.scrollSpeed;
-    if (route.twist === "spinJunk") routeSpeed *= 1.06;
+    if (route.twist === "junkField") routeSpeed *= 1.06;
+    if (route.twist === "icySides") routeSpeed *= 1.04;
     if (route.twist === "finalRun") routeSpeed *= 1.1;
     const ramp = CONFIG.LEVEL_DISTANCE_RAMP;
     const distFrac = route.distance > 0 ? game.distance / route.distance : 0;
@@ -1758,6 +1853,10 @@
     if (game.spawnTimer <= 0 && game.wavePhase !== "warn") {
       if (route.twist === "ringGap") {
         spawnRingGapRow();
+      } else if (route.twist === "junkLanes") {
+        spawnJunkLanes();
+      } else if (route.twist === "icySides") {
+        spawnObstacle();
       } else if (route.twist === "meteorShower" && game.wavePhase === "burst") {
         /* shower handled in warn callback */
       } else {
@@ -1865,9 +1964,12 @@
     for (let i = game.obstacles.length - 1; i >= 0; i--) {
       const o = game.obstacles[i];
       o.y += (o.vy + game.scrollSpeed * 0.22) * dt;
-      o.x += o.drift * dt;
+      if (o.vx) o.x += o.vx * dt;
+      else {
+        o.x += o.drift * dt;
+        if (o.x < 20 || o.x > worldW() - 20) o.drift *= -1;
+      }
       o.angle += o.spin * dt;
-      if (o.x < 20 || o.x > worldW() - 20) o.drift *= -1;
 
       const spec = OBSTACLE_TYPES[o.type];
       const oy = o.y;
@@ -1892,7 +1994,7 @@
         game.obstacles.splice(i, 1);
         continue;
       }
-      if (oy > CONFIG.WORLD_H + 80) game.obstacles.splice(i, 1);
+      if (oy > CONFIG.WORLD_H + 80 || (o.vx && (o.x < -100 || o.x > worldW() + 100))) game.obstacles.splice(i, 1);
     }
 
     if (game.invuln > 0) game.invuln -= dt;
@@ -2152,14 +2254,22 @@
       ctx.strokeStyle = "#7a8faa";
       ctx.lineWidth = 2;
       ctx.strokeRect(-w * 0.42, -h * 0.22, w * 0.84, h * 0.44);
-    } else if (type === "ringIce") {
-      ctx.fillStyle = "#e8f8ff";
+    } else if (type === "ringIce" || type === "icyChunk") {
+      ctx.fillStyle = type === "icyChunk" ? "#dff6ff" : "#e8f8ff";
       ctx.strokeStyle = "#7ec8e8";
       ctx.lineWidth = 2.5;
-      ctx.fillRect(-w * 0.48, -h * 0.42, w * 0.96, h * 0.84);
-      ctx.strokeRect(-w * 0.48, -h * 0.42, w * 0.96, h * 0.84);
+      ctx.beginPath();
+      ctx.moveTo(0, -h * 0.46);
+      ctx.lineTo(w * 0.4, 0);
+      ctx.lineTo(0, h * 0.46);
+      ctx.lineTo(-w * 0.42, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = "rgba(255,255,255,0.55)";
-      ctx.fillRect(-w * 0.3, -h * 0.12, w * 0.18, h * 0.24);
+      ctx.beginPath();
+      ctx.arc(-w * 0.12, -h * 0.08, w * 0.12, 0, Math.PI * 2);
+      ctx.fill();
     } else if (type === "meteorStreak" || type === "meteorSmall") {
       ctx.fillStyle = "#ffb347";
       ctx.strokeStyle = "#8a4a18";
@@ -2354,6 +2464,49 @@
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
       ctx.fill();
+    } else if (kind === "haumea") {
+      const t = performance.now() / 95;
+      ctx.rotate(t);
+      ctx.strokeStyle = "rgba(200, 230, 255, 0.45)";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.15, r * 0.34, 0.2, 0, Math.PI * 2);
+      ctx.stroke();
+      const g = ctx.createRadialGradient(-r * 0.15, -r * 0.2, r * 0.1, 0, 0, r * 0.72);
+      g.addColorStop(0, "#f8fcff");
+      g.addColorStop(0.5, "#c8e0f0");
+      g.addColorStop(1, "#8aa8c0");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.72, r * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#6a88a0";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (kind === "makemake") {
+      const g = ctx.createRadialGradient(-r * 0.2, -r * 0.25, r * 0.12, 0, 0, r * 0.7);
+      g.addColorStop(0, "#c4865c");
+      g.addColorStop(1, "#6b3d28");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#a0a8b8";
+      ctx.beginPath();
+      ctx.arc(r * 0.85, -r * 0.35, r * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === "eris") {
+      const g = ctx.createRadialGradient(0, -r * 0.35, r * 0.12, 0, 0, r * 0.85);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(0.45, "#e8f4ff");
+      g.addColorStop(1, "#9cb8d8");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.76, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(220,240,255,0.7)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
     } else {
       ctx.font = "120px sans-serif";
       ctx.textAlign = "center";
@@ -2878,7 +3031,7 @@
     },
     getObstacles: function () {
       return game.obstacles.map(function (o) {
-        return { type: o.type, x: o.x, y: o.y, w: o.w, h: o.h, spin: o.spin };
+        return { type: o.type, x: o.x, y: o.y, w: o.w, h: o.h, spin: o.spin, vx: o.vx || 0 };
       });
     },
     getPickups: function () {

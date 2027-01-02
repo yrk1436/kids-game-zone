@@ -54,7 +54,7 @@ test.describe("Rocket Rush — level timing & rules", () => {
     await expect(page.locator('[data-testid="planet-picker-button"]')).toHaveCount(0);
 
     const timing = await page.evaluate(() => window.__rocketRushTestApi.getLevelTiming());
-    const targets = [90, 105, 120, 135, 150, 165, 180];
+    const targets = [90, 105, 120, 135, 150, 165, 180, 195, 210, 225];
     for (let i = 0; i < targets.length; i++) {
       const row = timing[i];
       expect(row.targetSeconds).toBe(targets[i]);
